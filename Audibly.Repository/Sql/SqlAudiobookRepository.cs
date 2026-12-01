@@ -10,34 +10,47 @@ namespace Audibly.Repository.Sql;
 
 public class SqlAudiobookRepository(AudiblyContext db) : IAudiobookRepository
 {
+    /// <summary>
+    ///     Books with their files and chapters, read untracked. Split into one query per list: a single
+    ///     query joins both lists and returns files × chapters rows per book, which took seconds for a
+    ///     book with many files. Ordered by id first, so a query for one book of several candidates
+    ///     reads the files and chapters of the same book it returns.
+    /// </summary>
+    private IQueryable<Audiobook> WithFilesAndChapters() =>
+        db.Audiobooks
+            .Include(x => x.SourcePaths.OrderBy(source => source.Index))
+            .Include(x => x.Chapters.OrderBy(chapter => chapter.Index))
+            .AsSplitQuery()
+            .AsNoTracking()
+            .OrderBy(audiobook => audiobook.Id);
+
     #region IAudiobookRepository Members
 
     public async Task<IEnumerable<Audiobook>> GetAsync()
     {
-        return await db.Audiobooks
-            .Include(x => x.SourcePaths.OrderBy(source => source.Index))
-            .Include(x => x.Chapters.OrderBy(chapter => chapter.Index))
+        // each call has its own context, which is thrown away afterwards: tracking would only cost time
+        return await WithFilesAndChapters()
             .OrderBy(audiobook => audiobook.Title)
-            // .AsNoTracking()  // todo: testing this out
             .ToListAsync();
     }
+
+    public async Task<IEnumerable<Audiobook>> GetWithFilesAsync() =>
+        await db.Audiobooks
+            .Include(x => x.SourcePaths.OrderBy(source => source.Index))
+            .AsNoTracking()
+            .OrderBy(audiobook => audiobook.Title)
+            .ToListAsync();
 
     public Task<Audiobook?> GetNowPlayingAsync()
     {
         // return now playing audiobook
-        return db.Audiobooks
-            .Include(x => x.SourcePaths.OrderBy(source => source.Index))
-            .Include(x => x.Chapters.OrderBy(chapter => chapter.Index))
-            .AsNoTracking()
+        return WithFilesAndChapters()
             .FirstOrDefaultAsync(audiobook => audiobook.IsNowPlaying);
     }
 
     public Task<Audiobook?> GetByTitleAuthorComposerAsync(string title, string author, string composer)
     {
-        return db.Audiobooks
-            .Include(x => x.SourcePaths.OrderBy(source => source.Index))
-            .Include(x => x.Chapters.OrderBy(chapter => chapter.Index))
-            .AsNoTracking()
+        return WithFilesAndChapters()
             .FirstOrDefaultAsync(audiobook =>
                 audiobook.Title == title &&
                 audiobook.Author == author &&
@@ -47,29 +60,21 @@ public class SqlAudiobookRepository(AudiblyContext db) : IAudiobookRepository
     // get async using filepath
     public async Task<Audiobook?> GetByFilePathAsync(string filePath)
     {
-        return await db.Audiobooks
-            .Include(x => x.SourcePaths.OrderBy(source => source.Index))
-            .Include(x => x.Chapters.OrderBy(chapter => chapter.Index))
-            .AsNoTracking()
+        return await WithFilesAndChapters()
             .FirstOrDefaultAsync(audiobook =>
                 audiobook.SourcePaths.Any(source => source.FilePath == filePath));
     }
 
     public async Task<Audiobook?> GetAsync(Guid id)
     {
-        return await db.Audiobooks
-            .Include(x => x.SourcePaths.OrderBy(source => source.Index))
-            .Include(x => x.Chapters.OrderBy(chapter => chapter.Index))
-            .AsNoTracking()
+        return await WithFilesAndChapters()
             .FirstOrDefaultAsync(audiobook => audiobook.Id == id);
     }
 
     public async Task<IEnumerable<Audiobook>> GetAsync(string search)
     {
         var parameters = search.Split(' ');
-        return await db.Audiobooks
-            .Include(x => x.SourcePaths.OrderBy(source => source.Index))
-            .Include(x => x.Chapters.OrderBy(chapter => chapter.Index))
+        return await WithFilesAndChapters()
             .Where(audiobook =>
                 parameters.Any(parameter =>
                     audiobook.Author.StartsWith(parameter) ||
@@ -80,7 +85,6 @@ public class SqlAudiobookRepository(AudiblyContext db) : IAudiobookRepository
                     audiobook.Author.StartsWith(parameter) ||
                     audiobook.Title.StartsWith(parameter) ||
                     audiobook.Description.StartsWith(parameter)))
-            .AsNoTracking()
             .ToListAsync();
     }
 
@@ -141,17 +145,17 @@ public class SqlAudiobookRepository(AudiblyContext db) : IAudiobookRepository
 
     public async Task<Audiobook?> UpsertAsync(Audiobook audiobook)
     {
-        var current = await db.Audiobooks
-            .Include(x => x.SourcePaths.OrderBy(source => source.Index))
-            .Include(x => x.Chapters.OrderBy(chapter => chapter.Index))
-            .AsNoTracking()
-            .FirstOrDefaultAsync(a => a.Title == audiobook.Title && a.Author == audiobook.Author);
+        // only whether the book exists and under which id; its files and chapters are not needed
+        var currentId = await db.Audiobooks
+            .Where(a => a.Title == audiobook.Title && a.Author == audiobook.Author)
+            .Select(a => (Guid?)a.Id)
+            .FirstOrDefaultAsync();
 
         // TODO: fix this bug
-        if (current != null && current.Id != audiobook.Id)
+        if (currentId != null && currentId != audiobook.Id)
             return audiobook;
 
-        if (current == null)
+        if (currentId == null)
             db.Audiobooks.Add(audiobook);
         else
             db.Audiobooks.Update(audiobook);
@@ -173,6 +177,7 @@ public class SqlAudiobookRepository(AudiblyContext db) : IAudiobookRepository
         var audiobook = await db.Audiobooks
             .Include(x => x.SourcePaths)
             .Include(x => x.Chapters)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(a => a.Id == audiobookId);
 
         if (audiobook != null) db.Remove(audiobook);
@@ -227,6 +232,7 @@ public class SqlAudiobookRepository(AudiblyContext db) : IAudiobookRepository
         var audiobooks = db.Audiobooks
             .Include(x => x.SourcePaths)
             .Include(x => x.Chapters)
+            .AsSplitQuery()
             .ToList();
         
         for (var i = 0; i < audiobooks.Count; i++) 

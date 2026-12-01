@@ -36,12 +36,13 @@ public sealed class AppData
     }
 
     /// <summary>
-    ///     The whole library, read on a background thread. The database calls are synchronous
-    ///     underneath, so calling the repository directly from a page would freeze it for as long
-    ///     as the query takes.
+    ///     The whole library with its files but without chapters, read on a background thread. The
+    ///     sync reads it every minute while playing and needs only positions and file lengths. The
+    ///     database calls are synchronous underneath, so calling the repository directly from a page
+    ///     would freeze it for as long as the query takes.
     /// </summary>
-    public Task<List<Audiobook>> LoadBooksAsync() =>
-        Task.Run(async () => (await Repository.Audiobooks.GetAsync()).ToList());
+    public Task<List<Audiobook>> LoadBooksWithFilesAsync() =>
+        Task.Run(async () => (await Repository.Audiobooks.GetWithFilesAsync()).ToList());
 
     /// <summary>
     ///     What the library list shows, without the chapters: reading every chapter of every book
