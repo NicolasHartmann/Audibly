@@ -1112,7 +1112,10 @@ public class PlayerViewModel : BindableBase, IDisposable
 
                 if (newChapter != null)
                 {
-                    audiobook.CurrentChapterIndex = ChapterComboSelectedIndex = newChapter.Index;
+                    // the book first: the combo box reacts to the new index at once and, while the book still
+                    // names the old chapter, takes it for a user's choice and jumps to the chapter's start
+                    audiobook.CurrentChapterIndex = newChapter.Index;
+                    ChapterComboSelectedIndex = newChapter.Index;
                     audiobook.CurrentChapterTitle = newChapter.Title;
                     ChapterDurationMs = (int)(audiobook.CurrentChapter.EndTime - audiobook.CurrentChapter.StartTime);
                 }
