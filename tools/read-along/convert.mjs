@@ -27,6 +27,41 @@ export function removeAmbiguousCues(passages) {
   for(const passage of passages) passage.cues=passage.cues.filter(c=>!rejected.has(c));
   return rejected.size;
 }
+// Narration follows the reading order. Per audio file, the longest run of words in both spoken and
+// reading order is kept; a short stretch of words outside it (a running title matched in a sentence
+// chapters later) is a mismatch and is removed. Longer stretches are kept: a part narrated elsewhere.
+const MaxStrayWords=40;
+export function removeOutOfOrderCues(passages) {
+  const tracks=new Map();
+  passages.forEach((passage,order)=>{for(const cue of passage.cues) {
+    if(!tracks.has(cue.sourceIndex)) tracks.set(cue.sourceIndex,[]);
+    tracks.get(cue.sourceIndex).push({cue,order});
+  }});
+  const before=(a,b)=>a.order<b.order || (a.order===b.order && a.cue.offset<=b.cue.offset);
+  const rejected=new Set();
+  for(const track of tracks.values()) {
+    track.sort((a,b)=>a.cue.startSeconds-b.cue.startSeconds);
+    // longest non-decreasing subsequence by reading position, O(n log n)
+    const tails=[], previous=new Array(track.length);
+    track.forEach((item,i)=>{
+      let low=0,high=tails.length;
+      while(low<high) {const mid=(low+high)>>1; if(before(track[tails[mid]],item)) low=mid+1; else high=mid;}
+      previous[i]=low>0?tails[low-1]:-1;
+      tails[low]=i;
+    });
+    const inOrder=new Set();
+    for(let i=tails.at(-1) ?? -1;i>=0;i=previous[i]) inOrder.add(i);
+    for(let i=0;i<track.length;) {
+      if(inOrder.has(i)) {i++;continue;}
+      let end=i;
+      while(end<track.length && !inOrder.has(end)) end++;
+      if(end-i<=MaxStrayWords) for(let k=i;k<end;k++) rejected.add(track[k].cue);
+      i=end;
+    }
+  }
+  for(const passage of passages) passage.cues=passage.cues.filter(c=>!rejected.has(c));
+  return rejected.size;
+}
 function offsets(root, target) {
   let at = 0, found;
   function walk(n) {
@@ -82,7 +117,8 @@ export async function convert(originalPath, markedPath, alignedPath, sources, re
           if (!source) throw new Error(`Unknown processed track: ${track}`);
           const start=clock(audio.getAttribute('clipBegin')), end=clock(audio.getAttribute('clipEnd'));
           if (!Number.isFinite(start) || end<=start || start<0) continue;
-          const spineReport = report.spine.find(s=>s.index===i);
+          // the report counts the aligned spine, which has audio-only documents inserted: match by document
+          const spineReport = report.spine.find(s=>s.href===output.href);
           if (!spineReport || spineReport.score===null || spineReport.score<80) continue;
           const cue = {id:`${i}:${fragment}:${source.index}:${start}`,fragment,sourceIndex:source.index,startSeconds:start,endSeconds:end,granularity:hasType(element,'word-span')?'word':'sentence',quality:spineReport.score};
           if (!cues.has(fragment)) cues.set(fragment,[]);
@@ -100,6 +136,7 @@ export async function convert(originalPath, markedPath, alignedPath, sources, re
       }
     }
     removeAmbiguousCues(passages);
+    removeOutOfOrderCues(passages);
     return passages;
   } finally {original.discardAndClose();marked.discardAndClose();aligned.discardAndClose();}
 }

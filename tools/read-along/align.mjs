@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { convert, removeAmbiguousCues } from './convert.mjs';
+import { convert } from './convert.mjs';
 import pino from 'pino';
 import { prepareEpub } from './prepare-epub.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url));
@@ -39,12 +39,10 @@ export async function run(job) {
   const target=path.join(work,'alignment.json');
   try {
     const cached=JSON.parse(await readFile(target,'utf8'));
-    if(cached.schemaVersion===1 && cached.audiobookId===job.audiobookId) {
-      if(cached.adapterVersion!==2) {
-        cached.suppressedAmbiguousCues=removeAmbiguousCues(cached.passages);cached.adapterVersion=2;
-        if(!cached.passages.some(p=>p.cues.length)) throw new Error('No unambiguous matching words were found.');
-        const migrated=target+'.'+randomUUID()+'.tmp';await writeFile(migrated,JSON.stringify(cached));await rename(migrated,target);
-      }
+    // Older maps are converted again from the cached audio analysis below. Before version 3, every
+    // chapter after an audio-only document was judged by the wrong report entry and lost its cues;
+    // version 4 drops stray words matched far outside the reading order.
+    if(cached.schemaVersion===1 && cached.audiobookId===job.audiobookId && cached.adapterVersion===4) {
       console.log('Using cached alignment');return {target,model:cached};
     }
   } catch(e) {if(e.code!=='ENOENT' && !(e instanceof SyntaxError)) throw e;}
@@ -90,7 +88,7 @@ export async function run(job) {
   // Detect source modifications during processing; never publish a stale result.
   const after={epub:await fingerprint(job.epub),sources:await Promise.all(job.sources.map(fingerprint))};
   if(JSON.stringify(inputs)!==JSON.stringify(after)) throw new Error('Inputs changed while aligning; please retry.');
-  const model={schemaVersion:1,adapterVersion:2,audiobookId:job.audiobookId,engine:`@storyteller-platform/align@0.2.16;quartznet15x5;${actualDevice ?? device+'-requested'}`,requestedDevice:device,actualDevice,status:'ready',language,epub:inputs.epub,sources,passages};
+  const model={schemaVersion:1,adapterVersion:4,audiobookId:job.audiobookId,engine:`@storyteller-platform/align@0.2.16;quartznet15x5;${actualDevice ?? device+'-requested'}`,requestedDevice:device,actualDevice,status:'ready',language,epub:inputs.epub,sources,passages};
   const temporary=target+'.'+randomUUID()+'.tmp';
   await writeFile(temporary,JSON.stringify(model));await rename(temporary,target);
   // Audio is already in the original library; retain only emissions, markup and maps.
