@@ -112,6 +112,20 @@ common on Xiaomi, Huawei and Samsung phones. Long-press the app icon → *App in
 Changes in this fork compared with the original Audibly 2.2.10 (released 8 July 2026), newest first. The changes of
 the original project up to 2.2.10 are in [CHANGELOG.md](CHANGELOG.md).
 
+### 9 December 2026 — Android 0.7
+
+- **Windows and Android: a newer position from another device shows up sooner.** The question "Continue where you
+  left off?" no longer waits for the book to be opened again. Windows asks a moment after another device's file
+  arrives in the sync folder and when its window comes back to the front; Android asks when the app comes back to
+  the front and checks every 30 seconds while the player shows a paused book. Nothing is asked while playing, and
+  the same question is not asked twice.
+- **Windows and Android: large libraries load faster.** Books with many files and chapters no longer slow down
+  loading the library; the Android sync no longer reads chapters every minute while playing.
+- **Windows: jumping into another chapter keeps its place.** Choosing a place in another chapter, for example in
+  Read Along, no longer jumps back to that chapter's start.
+- **Windows: Read Along keeps its timing after audio-only parts.** Chapters after a part of the audiobook that has no
+  text in the ebook lost their highlighting; stray words matched far away from the reading position are dropped.
+
 ### 26 November 2026 — Windows 2.2.11, Android 0.6
 
 - **Android: sleep timer until the end of the chapter.** "End of chapter" in the sleep timer pauses exactly where
