@@ -112,7 +112,7 @@ common on Xiaomi, Huawei and Samsung phones. Long-press the app icon → *App in
 Changes in this fork compared with the original Audibly 2.2.10 (released 8 July 2026), newest first. The changes of
 the original project up to 2.2.10 are in [CHANGELOG.md](CHANGELOG.md).
 
-### 9 December 2026 — Android 0.7
+### 9 December 2026 — Windows 2.2.12, Android 0.7
 
 - **Windows and Android: a newer position from another device shows up sooner.** The question "Continue where you
   left off?" no longer waits for the book to be opened again. Windows asks a moment after another device's file

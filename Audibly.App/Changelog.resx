@@ -118,20 +118,17 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Text" xml:space="preserve">
-    <value>## What's New in Audibly Fork 2.2.11
+    <value>## What's New in Audibly Fork 2.2.12
 
 ### New
 
-- **Import several folders at once**: pick several folders in the import dialog; each folder with audio files becomes a book.
-- **Book and chapter progress together**: a small line under the progress bar shows the other one. Click it to switch between total, time remaining and percent.
-- **Chapters in Read Along**: choose a chapter from the ebook's table of contents; text and audiobook jump there. A line shows how far you have read.
+- **Positions from your other devices show up sooner**: "Continue where you left off?" no longer waits until the book is opened again. It comes a moment after another device's file arrives in the sync folder and when the window comes back to the front. Nothing is asked while playing.
+- **Large libraries load faster**: books with many files and chapters no longer slow down loading the library.
 
 ### Fixes
 
-- A tall cover no longer stretches its tile in the library.
-- The second progress line counts listening time, so its seconds no longer run faster at higher speeds.
-- "Look up online…": bold words keep their place in the description, results of both shops show up, and the Audible ID is only saved when something is taken over.
-- The donate link in Settings points to the fork author.
+- Choosing a place in another chapter, for example in Read Along, no longer jumps back to that chapter's start.
+- Read Along keeps its highlighting in chapters after parts of the audiobook that have no text in the ebook; stray words matched far from the reading position are dropped.
 
 All changes: github.com/NicolasHartmann/Audibly#changelog</value>
   </data>
