@@ -329,6 +329,20 @@ public sealed class PlaybackCoordinator
         Changed?.Invoke();
     }
 
+    /// <summary>
+    ///     False while the app is in the background; the app sets it. Nobody could see an offer
+    ///     then, so the sync folder is not read for one.
+    /// </summary>
+    public bool IsInForeground { get; set; } = true;
+
+    /// <summary>
+    ///     Looks again whether another device is further in the open book: when the app comes back to
+    ///     the front and every little while on the player page. Not while playing: then this device's
+    ///     position is the newest anyway.
+    /// </summary>
+    public Task CheckOtherDevicesAsync() =>
+        IsInForeground && Book is { } book && !WantsToPlay ? LookForOtherDevicesAsync(book.Id) : Task.CompletedTask;
+
     // The book is open already; the other devices are read in the background and the question
     // may appear a moment later.
     private async Task LookForOtherDevicesAsync(Guid bookId)
@@ -340,6 +354,9 @@ public sealed class PlaybackCoordinator
             MainThread.BeginInvokeOnMainThread(() =>
             {
                 if (Book?.Id != bookId) return;
+                // the same question is on screen already
+                if (PendingOffer is { } shown && shown.BookId == offer.BookId &&
+                    shown.UpdatedUtc == offer.UpdatedUtc) return;
                 PendingOffer = offer;
                 Changed?.Invoke();
             });

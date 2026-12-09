@@ -13,12 +13,16 @@ public partial class PlayerPage : ContentPage
     private static readonly int[] TimerMinutes = [5, 10, 15, 30, 45, 60];
     private static readonly double[] SpeedQuickPicks = [1.0, 1.25, 1.5, 1.75, 2.0];
 
+    /// <summary>While the page shows a paused book, the other devices are read this often.</summary>
+    private static readonly TimeSpan OtherDevicesInterval = TimeSpan.FromSeconds(30);
+
     private readonly PlaybackCoordinator _playback;
     private bool _dragging;
     private bool _restored;
     private bool _restoreDone;
     private bool _settingSpeed;
     private Guid? _shownBook;
+    private IDispatcherTimer? _otherDevicesTimer;
 
     public PlayerPage(PlaybackCoordinator playback)
     {
@@ -51,6 +55,8 @@ public partial class PlayerPage : ContentPage
         _playback.Failed += ShowFailure;
         _shownBook = null;
         Update();
+        _otherDevicesTimer ??= CreateOtherDevicesTimer();
+        _otherDevicesTimer.Start();
 
         if (_restored) return;
         _restored = true;
@@ -72,7 +78,27 @@ public partial class PlayerPage : ContentPage
     {
         _playback.Changed -= Update;
         _playback.Failed -= ShowFailure;
+        _otherDevicesTimer?.Stop();
         base.OnDisappearing();
+    }
+
+    // another device's file may arrive while the listener has the paused book in front of them
+    private IDispatcherTimer CreateOtherDevicesTimer()
+    {
+        var timer = Dispatcher.CreateTimer();
+        timer.Interval = OtherDevicesInterval;
+        timer.Tick += async (_, _) =>
+        {
+            try
+            {
+                await _playback.CheckOtherDevicesAsync();
+            }
+            catch (Exception e)
+            {
+                System.Diagnostics.Debug.WriteLine("[Player] sync check failed: " + e);
+            }
+        };
+        return timer;
     }
 
     /// <summary>Android's back button closes the speed panel first, then leaves the app as usual.</summary>

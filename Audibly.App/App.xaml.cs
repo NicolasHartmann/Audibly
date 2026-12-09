@@ -162,6 +162,14 @@ public partial class App : Application
             PlayerViewModel.Dispose();
             WindowHelper.CloseAll();
         };
+        // another device may have moved on in the open book: look when the window comes back to the
+        // front and when another device's file arrives in the sync folder
+        Window.Activated += (_, e) =>
+        {
+            if (e.WindowActivationState != WindowActivationState.Deactivated)
+                _ = PlayerViewModel.CheckSyncedPositionAsync();
+        };
+        Sync.OthersChanged += () => _ = PlayerViewModel.CheckSyncedPositionAsync();
         appWindow.Title = "Audibly — Audiobook Player";
         appWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "logo.ico"));
 

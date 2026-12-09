@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.Storage;
 using Audibly.App.Helpers;
@@ -23,13 +25,19 @@ public sealed class SyncHost
 {
     private static readonly TimeSpan ShutdownPushLimit = TimeSpan.FromSeconds(2);
 
+    /// <summary>A cloud service often writes a file several times in a row; only the last time counts.</summary>
+    private static readonly TimeSpan OthersChangedDelay = TimeSpan.FromSeconds(2);
+
     private readonly LocalSettingsStore _settings = new();
     private readonly DispatcherQueue? _createdOn = DispatcherQueue.GetForCurrentThread();
+    private readonly Timer _othersChangedDelay;
     private SyncSession? _session;
+    private FileSystemWatcher? _watcher;
     private string? _loggedError;
 
     public SyncHost()
     {
+        _othersChangedDelay = new Timer(_ => RaiseOthersChanged());
         try
         {
             if (UserSettings.SyncFolderPath is { } path) _session = CreateSession(path);
@@ -52,6 +60,12 @@ public sealed class SyncHost
 
     /// <summary>Raised on the UI thread when the folder, the last sync or the devices found changed.</summary>
     public event Action? Changed;
+
+    /// <summary>
+    ///     Raised on the UI thread, shortly after another device's file arrived or changed in the
+    ///     sync folder, so a newer position can be offered without waiting for the next book to open.
+    /// </summary>
+    public event Action? OthersChanged;
 
     /// <summary>Turns sync on for this folder. Nothing is read or written yet; see <see cref="SyncNowAsync" />.</summary>
     public void SetFolder(string path)
@@ -78,6 +92,7 @@ public sealed class SyncHost
         try
         {
             _session = null;
+            Watch(null);
             FolderPath = null;
             UserSettings.SyncFolderPath = null;
         }
@@ -207,10 +222,81 @@ public sealed class SyncHost
         return local.ToString("d", CultureInfo.CurrentCulture) + " " + time;
     }
 
-    private SyncSession CreateSession(string path) =>
-        new(new SyncService(new DirectorySyncFolder(path), SyncDevice.GetOrCreateId(_settings),
-                Environment.MachineName, () => DateTime.UtcNow),
+    private SyncSession CreateSession(string path)
+    {
+        var session = new SyncSession(new SyncService(new DirectorySyncFolder(path),
+                SyncDevice.GetOrCreateId(_settings), Environment.MachineName, () => DateTime.UtcNow),
             BooksAsync, () => App.ListeningStats.LoadAsync(), _settings, () => DateTime.UtcNow);
+        Watch(path);
+        return session;
+    }
+
+    /// <summary>
+    ///     Watches the sync folder for the other devices' files; null stops watching. The device
+    ///     folder inside may not exist yet, so the chosen folder is watched with its subfolders.
+    /// </summary>
+    private void Watch(string? path)
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+        if (path == null) return;
+        try
+        {
+            var ownFile = DeviceStateFile.FileName(SyncDevice.GetOrCreateId(_settings));
+            var watcher = new FileSystemWatcher(path)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size
+            };
+
+            void OnFile(string? relativePath)
+            {
+                if (relativePath == null) return;
+                var name = Path.GetFileName(relativePath);
+                if (!string.Equals(Path.GetFileName(Path.GetDirectoryName(relativePath)), DeviceStateFile.Folder,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    !DeviceStateFile.IsDeviceFile(name) ||
+                    string.Equals(name, ownFile, StringComparison.OrdinalIgnoreCase)) return;
+                _othersChangedDelay.Change(OthersChangedDelay, Timeout.InfiniteTimeSpan);
+            }
+
+            watcher.Created += (_, e) => OnFile(e.Name);
+            watcher.Changed += (_, e) => OnFile(e.Name);
+            watcher.Renamed += (_, e) => OnFile(e.Name);
+            // too many changes at once: look anyway rather than miss one
+            watcher.Error += (_, _) => _othersChangedDelay.Change(OthersChangedDelay, Timeout.InfiniteTimeSpan);
+            watcher.EnableRaisingEvents = true;
+            _watcher = watcher;
+        }
+        catch (Exception e)
+        {
+            // a folder that is not there right now (a drive not connected): sync still works on open
+            System.Diagnostics.Debug.WriteLine("[Sync] cannot watch the folder: " + e.Message);
+        }
+    }
+
+    private void RaiseOthersChanged()
+    {
+        try
+        {
+            if (_session == null || OthersChanged is not { } handler || UiQueue is not { } queue) return;
+            queue.TryEnqueue(() =>
+            {
+                try
+                {
+                    handler();
+                }
+                catch (Exception e)
+                {
+                    Log(e);
+                }
+            });
+        }
+        catch (Exception e)
+        {
+            Log(e);
+        }
+    }
 
     private static string? SafeFolderPath()
     {

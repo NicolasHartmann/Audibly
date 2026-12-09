@@ -17,6 +17,7 @@ using Audibly.App.Extensions;
 using Audibly.App.Helpers;
 using Audibly.App.Services;
 using Audibly.App.Services.Audio;
+using Audibly.Sync;
 using CommunityToolkit.WinUI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
@@ -47,6 +48,9 @@ public class PlayerViewModel : BindableBase, IDisposable
     private bool _isPlayerFullScreen;
     private bool _isTimerActive;
     private bool _disposed;
+
+    /// <summary>True while a question about another device's position is on screen or waiting to be shown.</summary>
+    private bool _askingSyncedPosition;
 
     private string _maximizeMinimizeGlyph = Constants.MaximizeGlyph;
 
@@ -746,6 +750,18 @@ public class PlayerViewModel : BindableBase, IDisposable
     }
 
     /// <summary>
+    ///     Looks again whether another device is further in the open book, for when the app comes
+    ///     back to the front or another device's file arrived. Not while playing: then this device's
+    ///     position is the newest anyway.
+    /// </summary>
+    public Task CheckSyncedPositionAsync()
+    {
+        if (_disposed || NowPlaying is not { } book ||
+            MediaPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.Playing) return Task.CompletedTask;
+        return OfferSyncedPositionAsync(book);
+    }
+
+    /// <summary>
     ///     Asks whether to continue where another device left this book. The position only changes
     ///     when the listener chooses "Continue there"; the playback speed is left alone.
     /// </summary>
@@ -758,43 +774,58 @@ public class PlayerViewModel : BindableBase, IDisposable
 
             await _dispatcherQueue.EnqueueAsync(async () =>
             {
-                bool? accepted = null;
-                // the last book is opened again while the app starts, when the window may not be able
-                // to show a dialog yet; try again for a while instead of dropping the question
-                for (var attempt = 0; attempt < 30 && accepted == null; attempt++)
+                // several checks can find the same offer; one question is enough
+                if (_askingSyncedPosition) return;
+                _askingSyncedPosition = true;
+                try
                 {
-                    if (attempt > 0) await Task.Delay(1000);
-                    if (_disposed || !ReferenceEquals(NowPlaying, book)) return;
-                    // the listener went on listening here in the meantime; the offer is no longer the newer state
-                    if (book.DateLastPlayed?.ToUniversalTime() >= offer.UpdatedUtc.ToUniversalTime()) return;
-
-                    accepted = await DialogService.ShowChoiceDialogAsync("Continue where you left off?",
-                        $"On {offer.DeviceName} you were at {PlayerProgress.Elapsed(offer.PositionSeconds * 1000)} " +
-                        $"({SyncHost.When(offer.UpdatedUtc, DateTime.Now)}). Continue there?",
-                        "Continue there", "Stay here");
+                    await AskSyncedPositionAsync(book, offer);
                 }
-
-                // not shown, or the app is closing: neither an answer nor a refusal, so it can be asked again
-                if (accepted == null || _disposed) return;
-                if (accepted == false)
+                finally
                 {
-                    App.Sync.Decline(offer);
-                    return;
+                    _askingSyncedPosition = false;
                 }
-
-                // another book was opened while the question was on screen
-                if (!ReferenceEquals(NowPlaying, book)) return;
-
-                var (sourceIndex, positionMs) = PlayerProgress.Locate(
-                    book.SourcePaths.Select(file => (double)file.Duration).ToList(), offer.PositionSeconds * 1000);
-                await SeekReadAlongAsync(sourceIndex, positionMs / 1000);
-                await book.SavePlaybackStateAsync();
             });
         }
         catch (Exception e)
         {
             App.ViewModel.LoggingService.LogError(e);
         }
+    }
+
+    private async Task AskSyncedPositionAsync(AudiobookViewModel book, PositionOffer offer)
+    {
+        bool? accepted = null;
+        // the last book is opened again while the app starts, when the window may not be able
+        // to show a dialog yet; try again for a while instead of dropping the question
+        for (var attempt = 0; attempt < 30 && accepted == null; attempt++)
+        {
+            if (attempt > 0) await Task.Delay(1000);
+            if (_disposed || !ReferenceEquals(NowPlaying, book)) return;
+            // the listener went on listening here in the meantime; the offer is no longer the newer state
+            if (book.DateLastPlayed?.ToUniversalTime() >= offer.UpdatedUtc.ToUniversalTime()) return;
+
+            accepted = await DialogService.ShowChoiceDialogAsync("Continue where you left off?",
+                $"On {offer.DeviceName} you were at {PlayerProgress.Elapsed(offer.PositionSeconds * 1000)} " +
+                $"({SyncHost.When(offer.UpdatedUtc, DateTime.Now)}). Continue there?",
+                "Continue there", "Stay here");
+        }
+
+        // not shown, or the app is closing: neither an answer nor a refusal, so it can be asked again
+        if (accepted == null || _disposed) return;
+        if (accepted == false)
+        {
+            App.Sync.Decline(offer);
+            return;
+        }
+
+        // another book was opened while the question was on screen
+        if (!ReferenceEquals(NowPlaying, book)) return;
+
+        var (sourceIndex, positionMs) = PlayerProgress.Locate(
+            book.SourcePaths.Select(file => (double)file.Duration).ToList(), offer.PositionSeconds * 1000);
+        await SeekReadAlongAsync(sourceIndex, positionMs / 1000);
+        await book.SavePlaybackStateAsync();
     }
 
     public Task OpenSourceFile(int index, int chapterIndex) => OpenSourceFileAsync(index, chapterIndex, null);

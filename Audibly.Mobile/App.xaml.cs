@@ -17,14 +17,34 @@ public partial class App : Application
 		{
 			try
 			{
-				if (Handler?.MauiContext?.Services.GetService<Services.PlaybackCoordinator>() is { } playback)
+				if (Playback() is { } playback)
+				{
+					playback.IsInForeground = false;
 					await playback.FlushAsync();
+				}
 			}
 			catch (Exception e)
 			{
 				System.Diagnostics.Debug.WriteLine("[App] flush failed: " + e);
 			}
 		};
+		// back in front: another device may have moved on in the open book meanwhile
+		window.Resumed += async (_, _) =>
+		{
+			try
+			{
+				if (Playback() is not { } playback) return;
+				playback.IsInForeground = true;
+				await playback.CheckOtherDevicesAsync();
+			}
+			catch (Exception e)
+			{
+				System.Diagnostics.Debug.WriteLine("[App] sync check failed: " + e);
+			}
+		};
 		return window;
 	}
+
+	private Services.PlaybackCoordinator? Playback() =>
+		Handler?.MauiContext?.Services.GetService<Services.PlaybackCoordinator>();
 }
