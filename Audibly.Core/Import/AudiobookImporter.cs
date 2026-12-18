@@ -153,6 +153,70 @@ public static class AudiobookImporter
         return books;
     }
 
+    /// <summary>
+    ///     Splits picked audio files into books, folder by folder: every .m4b is a book of its own,
+    ///     the other files of a folder are one book per album tag (files without one, or whose tags
+    ///     cannot be read, together). Other files are left out.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<string>> GroupPickedFiles(IReadOnlyList<string> files,
+        Func<string, string?> readAlbum)
+    {
+        var books = new List<IReadOnlyList<string>>();
+        foreach (var folder in files
+                     .Where(file => AudioExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
+                     .Distinct(StringComparer.OrdinalIgnoreCase)
+                     .GroupBy(file => Path.GetDirectoryName(file) ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(group => group.Key, NaturalOrder.Instance))
+        {
+            var isM4b = folder.ToLookup(file =>
+                string.Equals(Path.GetExtension(file), ".m4b", StringComparison.OrdinalIgnoreCase));
+            var folderBooks = isM4b[true].Select(file => (IReadOnlyList<string>)[file])
+                .Concat(isM4b[false]
+                    .GroupBy(file => Album(file, readAlbum), StringComparer.OrdinalIgnoreCase)
+                    .Select(album => (IReadOnlyList<string>)OrderByNaturalFileName(album, Path.GetFileName).ToList()));
+            books.AddRange(folderBooks.OrderBy(book => Path.GetFileName(book[0]), NaturalOrder.Instance));
+        }
+
+        return books;
+    }
+
+    /// <summary>
+    ///     Turns whatever was picked (folders, files or both) into books: folders as in
+    ///     <see cref="ScanDirectories" />, then the files as in <see cref="GroupPickedFiles" />.
+    ///     A book with a file already found through an earlier one is left out.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<string>> ScanSelection(IEnumerable<string> paths,
+        Func<string, string?> readAlbum, CancellationToken cancellationToken)
+    {
+        var picked = paths.Select(Path.GetFullPath).ToList();
+        var found = ScanDirectories(picked.Where(Directory.Exists), cancellationToken)
+            .Concat(GroupPickedFiles(picked.Where(File.Exists).ToList(), readAlbum));
+        var books = new List<IReadOnlyList<string>>();
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var book in found)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (book.Any(taken.Contains)) continue;
+            taken.UnionWith(book);
+            books.Add(book);
+        }
+
+        return books;
+    }
+
+    private static string Album(string file, Func<string, string?> readAlbum)
+    {
+        try
+        {
+            return readAlbum(file)?.Trim() ?? string.Empty;
+        }
+        catch (Exception)
+        {
+            // a file whose tags cannot be read is still imported, just without an album
+            return string.Empty;
+        }
+    }
+
     /// <summary>Orders files by name, comparing numeric parts by value.</summary>
     public static IOrderedEnumerable<T> OrderByNaturalFileName<T>(IEnumerable<T> files, Func<T, string?> getFileName) =>
         files.OrderBy(getFileName, NaturalOrder.Instance);

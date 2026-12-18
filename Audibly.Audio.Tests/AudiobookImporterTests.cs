@@ -260,6 +260,108 @@ public sealed class AudiobookImporterTests : IDisposable
     public void ScanDirectoriesWithNoPathsIsEmpty() =>
         Assert.Empty(AudiobookImporter.ScanDirectories([], CancellationToken.None));
 
+    /// <summary>Album tags by path below the test folder ("a/1.mp3"), instead of real tags.</summary>
+    private Func<string, string?> Albums(Dictionary<string, string> albums) =>
+        path => albums.GetValueOrDefault(Path.GetRelativePath(_folder, path).Replace('\\', '/'));
+
+    [Fact]
+    public void PickedFilesWithSameAlbumInOneFolderAreOneBook()
+    {
+        var two = CreateFile("a/2.mp3");
+        var ten = CreateFile("a/10.mp3");
+        var one = CreateFile("a/1.mp3");
+
+        var books = AudiobookImporter.GroupPickedFiles([two, ten, one],
+            Albums(new() { ["a/1.mp3"] = "X", ["a/2.mp3"] = "X", ["a/10.mp3"] = "x " }));
+
+        Assert.Single(books);
+        Assert.Equal([one, two, ten], books[0]);
+    }
+
+    [Fact]
+    public void PickedM4bFilesAreBooksOfTheirOwn()
+    {
+        var x = CreateFile("a/x.m4b");
+        var y = CreateFile("a/y.m4b");
+
+        var books = AudiobookImporter.GroupPickedFiles([y, x], Albums(new() { ["a/x.m4b"] = "X", ["a/y.m4b"] = "X" }));
+
+        Assert.Equal([[x], [y]], books);
+    }
+
+    [Fact]
+    public void PickedFilesWithDifferentAlbumsAreSeparateBooks()
+    {
+        var one = CreateFile("a/1.mp3");
+        var two = CreateFile("a/2.mp3");
+
+        var books = AudiobookImporter.GroupPickedFiles([one, two], Albums(new() { ["a/1.mp3"] = "X", ["a/2.mp3"] = "Y" }));
+
+        Assert.Equal([[one], [two]], books);
+    }
+
+    [Fact]
+    public void SameAlbumInTwoFoldersIsTwoBooks()
+    {
+        var a = CreateFile("a/1.mp3");
+        var b = CreateFile("b/1.mp3");
+
+        var books = AudiobookImporter.GroupPickedFiles([b, a], Albums(new() { ["a/1.mp3"] = "X", ["b/1.mp3"] = "X" }));
+
+        Assert.Equal([[a], [b]], books);
+    }
+
+    [Fact]
+    public void UntaggedFilesOfOneFolderAreOneBook()
+    {
+        var one = CreateFile("a/1.mp3");
+        var two = CreateFile("a/2.mp3");
+
+        var books = AudiobookImporter.GroupPickedFiles([two, one], _ => null);
+
+        Assert.Equal([[one, two]], books);
+    }
+
+    [Fact]
+    public void UnreadableTagsCountAsNoAlbum()
+    {
+        var one = CreateFile("a/1.mp3");
+        var two = CreateFile("a/2.mp3");
+
+        var books = AudiobookImporter.GroupPickedFiles([one, two], _ => throw new IOException("corrupt"));
+
+        Assert.Equal([[one, two]], books);
+    }
+
+    [Fact]
+    public void NonAudioFilesAreIgnored() =>
+        Assert.Empty(AudiobookImporter.GroupPickedFiles([CreateFile("a/book.epub"), CreateFile("a/notes.txt")],
+            _ => null));
+
+    [Fact]
+    public void ScanSelectionMixesFoldersAndFiles()
+    {
+        var one = CreateFile("Lib/Book1/1.mp3");
+        var two = CreateFile("Lib/Book1/2.mp3");
+        var loose = CreateFile("c/x.m4b");
+
+        var books = AudiobookImporter.ScanSelection([loose, Path.Combine(_folder, "Lib")], _ => null,
+            CancellationToken.None);
+
+        Assert.Equal([[one, two], [loose]], books);
+    }
+
+    [Fact]
+    public void ScanSelectionImportsAFileInsideAPickedFolderOnce()
+    {
+        var one = CreateFile("Lib/Book1/1.mp3");
+
+        var books = AudiobookImporter.ScanSelection([Path.Combine(_folder, "Lib"), one], _ => null,
+            CancellationToken.None);
+
+        Assert.Equal([[one]], books);
+    }
+
     private string CreateFile(string relativePath)
     {
         var path = Path.GetFullPath(relativePath, _folder);
