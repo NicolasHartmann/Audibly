@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.UI;
 using Audibly.App.Helpers;
@@ -41,17 +42,7 @@ public sealed partial class LibraryCardPage : Page
 
     #endregion
 
-    public const string ImportAudiobookText = "Import an audiobook + optional EPUB";
-
-    public const string ImportAudiobooksFromDirectoryText =
-        "Import a folder of audiobooks (one book per subfolder, loose files individually)";
-
-    public const string ImportAudiobookWithMultipleFilesText =
-        "Import one audiobook from multiple files (name order)";
-
-    public const string ImportAudiobookWithCustomFileOrderText = "Import one audiobook and arrange files manually";
-
-    public const string ImportFromJsonFileText = "Import audiobooks from an Audibly export file (.audibly)";
+    public const string ImportText = "Import audiobooks (files or folders)";
 
     private readonly HashSet<AudioBookFilter> _activeFilters = new();
 
@@ -126,6 +117,22 @@ public sealed partial class LibraryCardPage : Page
                 Severity = InfoBarSeverity.Error
             });
         }
+    }
+
+    private void LayoutRoot_OnDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        e.AcceptedOperation = DataPackageOperation.Copy;
+        e.DragUIOverride.Caption = "Import";
+    }
+
+    /// <summary>Dropped files and folders go through the same import as the import dialog.</summary>
+    private async void LayoutRoot_OnDrop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var items = await e.DataView.GetStorageItemsAsync();
+        var paths = items.Select(item => item.Path).Where(path => !string.IsNullOrEmpty(path)).ToList();
+        if (paths.Count > 0) await ViewModel.ImportPathsAsync(paths);
     }
 
     private async void RefreshButton_OnClick(object sender, RoutedEventArgs e)

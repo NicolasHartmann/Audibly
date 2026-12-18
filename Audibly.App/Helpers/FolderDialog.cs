@@ -10,9 +10,9 @@ namespace Audibly.App.Helpers;
 public static class FolderDialog
 {
     private const uint FosPickFolders = 0x20;
-    private const uint FosForceFileSystem = 0x40;
-    private const uint FosAllowMultiSelect = 0x200;
-    private const int ErrorCancelled = unchecked((int)0x800704C7);
+    internal const uint FosForceFileSystem = 0x40;
+    internal const uint FosAllowMultiSelect = 0x200;
+    internal const int ErrorCancelled = unchecked((int)0x800704C7);
     private const uint SigdnFileSysPath = 0x80058000;
 
     /// <summary>Shows the dialog; the picked folder paths, or an empty list when cancelled.</summary>
@@ -28,23 +28,7 @@ public static class FolderDialog
             Marshal.ThrowExceptionForHR(result);
 
             dialog.GetResults(out var items);
-            items.GetCount(out var count);
-            var paths = new List<string>((int)count);
-            for (uint i = 0; i < count; i++)
-            {
-                items.GetItemAt(i, out var item);
-                item.GetDisplayName(SigdnFileSysPath, out var name);
-                try
-                {
-                    paths.Add(Marshal.PtrToStringUni(name)!);
-                }
-                finally
-                {
-                    Marshal.FreeCoTaskMem(name);
-                }
-            }
-
-            return paths;
+            return Paths(items);
         }
         finally
         {
@@ -52,17 +36,45 @@ public static class FolderDialog
         }
     }
 
+    /// <summary>The file-system paths of the items of a dialog's result.</summary>
+    internal static List<string> Paths(IShellItemArray items)
+    {
+        items.GetCount(out var count);
+        var paths = new List<string>((int)count);
+        for (uint i = 0; i < count; i++)
+        {
+            items.GetItemAt(i, out var item);
+            paths.Add(FileSystemPath(item));
+        }
+
+        return paths;
+    }
+
+    /// <summary>An item's file-system path; throws for virtual folders such as "This PC".</summary>
+    internal static string FileSystemPath(IShellItem item)
+    {
+        item.GetDisplayName(SigdnFileSysPath, out var name);
+        try
+        {
+            return Marshal.PtrToStringUni(name)!;
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(name);
+        }
+    }
+
     [ComImport]
     [Guid("DC1C5A9C-E88A-4dde-A5A1-60F82A20AEF7")]
-    private class FileOpenDialogCoClass;
+    internal class FileOpenDialogCoClass;
 
     [ComImport]
     [Guid("d57c7288-d4ad-4768-be02-9d969532d960")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IFileOpenDialog
+    internal interface IFileOpenDialog
     {
         [PreserveSig] int Show(IntPtr parent);
-        void SetFileTypes(uint count, IntPtr filterSpec);
+        void SetFileTypes(uint count, [MarshalAs(UnmanagedType.LPArray)] FilterSpec[] filterSpec);
         void SetFileTypeIndex(uint index);
         void GetFileTypeIndex(out uint index);
         void Advise(IntPtr events, out uint cookie);
@@ -89,10 +101,17 @@ public static class FolderDialog
         void GetSelectedItems(out IShellItemArray items);
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    internal struct FilterSpec(string name, string spec)
+    {
+        [MarshalAs(UnmanagedType.LPWStr)] public string Name = name;
+        [MarshalAs(UnmanagedType.LPWStr)] public string Spec = spec;
+    }
+
     [ComImport]
     [Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellItem
+    internal interface IShellItem
     {
         void BindToHandler(IntPtr bindContext, ref Guid handler, ref Guid interfaceId, out IntPtr result);
         void GetParent(out IShellItem parent);
@@ -104,7 +123,7 @@ public static class FolderDialog
     [ComImport]
     [Guid("b63ea76d-1f85-456f-a19c-48159efa858b")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellItemArray
+    internal interface IShellItemArray
     {
         void BindToHandler(IntPtr bindContext, ref Guid handler, ref Guid interfaceId, out IntPtr result);
         void GetPropertyStore(int flags, ref Guid interfaceId, out IntPtr store);

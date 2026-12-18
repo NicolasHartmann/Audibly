@@ -1113,58 +1113,6 @@ public class MainViewModel : BindableBase
 
     # region File Import Operations
 
-    public async void ImportAudiobookAsync()
-    {
-        var openPicker = new FileOpenPicker();
-        var window = App.Window;
-        var hWnd = WindowNative.GetWindowHandle(window);
-        InitializeWithWindow.Initialize(openPicker, hWnd);
-        openPicker.SuggestedStartLocation = PickerLocationId.Desktop;
-        openPicker.ViewMode = PickerViewMode.Thumbnail;
-        openPicker.FileTypeFilter.Add(".m4b");
-        openPicker.FileTypeFilter.Add(".m4a");
-        openPicker.FileTypeFilter.Add(".mp3");
-        openPicker.FileTypeFilter.Add(".epub");
-        openPicker.CommitButtonText = "Import audiobook";
-
-        var files = await openPicker.PickMultipleFilesAsync();
-        if (files.Count == 0) return;
-        AudiobookImportSelection selection;
-        try { selection = AudiobookImportSelection.Parse(files.Select(f => f.Path)); }
-        catch (System.IO.InvalidDataException ex)
-        {
-            EnqueueNotification(new Notification { Message = ex.Message, Severity = InfoBarSeverity.Warning });
-            return;
-        }
-        var file = files.First(f => f.Path == selection.AudioPath);
-
-        await _dispatcherQueue.EnqueueAsync(() => IsLoading = true);
-
-        _cancellationTokenSource = new CancellationTokenSource();
-        var token = _cancellationTokenSource.Token;
-
-        UpdateProgressDialogProperties(ProgressDialogPrefix = "Importing");
-
-        // note: content dialog
-        await DialogService.ShowProgressDialogAsync("Importing Audiobook", _cancellationTokenSource);
-
-        var imported = await ImportFileAsync(file, token);
-        if (imported is null || selection.EpubPath is null) return;
-        try
-        {
-            await new ReadAlongStore(ApplicationData.Current.LocalFolder.Path)
-                .AttachAsync(imported.Id, selection.EpubPath);
-            App.PlayerViewModel.ReadAlongEnabled = true;
-            App.RootFrame?.Navigate(typeof(PlayerPage));
-            EnqueueNotification(new Notification { Message = "EPUB attached. Choose Prepare Read Along to match the words to your audio.", Severity = InfoBarSeverity.Success });
-        }
-        catch (Exception ex)
-        {
-            EnqueueNotification(new Notification { Message = "Audiobook imported, but the EPUB could not be attached: " + ex.Message, Severity = InfoBarSeverity.Error });
-            LoggingService.Log(ex.Message);
-        }
-    }
-
     public async Task ImportAudiobookFromFileActivationAsync(string path, bool showImportDialog = true)
     {
         await _dispatcherQueue.EnqueueAsync(() => IsLoading = true);
@@ -1251,20 +1199,35 @@ public class MainViewModel : BindableBase
         return audiobook;
     }
 
-    public async void ImportAudiobooksFromDirectoryAsync()
+    /// <summary>The one import: files, folders or Audibly backups, picked in the import dialog.</summary>
+    public async void ImportAsync()
     {
-        // several folders at once; each one is imported like a single picked folder
-        var folders = FolderDialog.PickFolders(WindowNative.GetWindowHandle(App.Window));
-        if (folders.Count == 0) return;
+        var paths = ImportDialog.Pick(WindowNative.GetWindowHandle(App.Window));
+        if (paths.Count > 0) await ImportPathsAsync(paths);
+    }
 
+    /// <summary>
+    ///     Imports whatever was picked or dropped: audio files and folders become books (see
+    ///     AudiobookImporter.ScanSelection), .audibly backups are restored afterwards.
+    /// </summary>
+    public async Task ImportPathsAsync(IReadOnlyList<string> paths)
+    {
+        var backups = paths.Where(path =>
+            string.Equals(System.IO.Path.GetExtension(path), ".audibly", StringComparison.OrdinalIgnoreCase)).ToList();
+        var audioPaths = paths.Except(backups).ToList();
+        if (audioPaths.Count > 0) await ImportBooksAsync(audioPaths);
+        foreach (var backup in backups) await ImportFromJsonFileAsync(await StorageFile.GetFileFromPathAsync(backup));
+    }
+
+    private async Task ImportBooksAsync(IReadOnlyList<string> audioPaths)
+    {
         // todo: idk if i want the loading progress bar to be shown or not
         await _dispatcherQueue.EnqueueAsync(() => IsLoading = true);
 
         _cancellationTokenSource = new CancellationTokenSource();
         var token = _cancellationTokenSource.Token;
 
-        UpdateProgressDialogProperties(
-            progressDialogPrefix: folders.Count > 1 ? "Scanning folders…" : "Scanning folder…");
+        UpdateProgressDialogProperties(progressDialogPrefix: "Scanning…");
 
         int imported = 0, skipped = 0, failed = 0;
         var completed = false;
@@ -1298,7 +1261,7 @@ public class MainViewModel : BindableBase
                 });
             }
 
-            await FileImporter.ImportDirectoriesAsync(folders, token, ProgressCallback);
+            await FileImporter.ImportPathsAsync(audioPaths, token, ProgressCallback);
             completed = true;
         }
         catch (OperationCanceledException)
@@ -1333,9 +1296,7 @@ public class MainViewModel : BindableBase
             EnqueueNotification(new Notification
             {
                 Message = processed == 0
-                    ? folders.Count > 1
-                        ? "No supported audio files found in these folders."
-                        : "No supported audio files found in this folder."
+                    ? "No supported audio files found."
                     : $"{imported} imported, {skipped} already in the library, {failed} failed.",
                 Severity = failed > 0 ? InfoBarSeverity.Warning
                     : imported > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Informational
@@ -1345,141 +1306,6 @@ public class MainViewModel : BindableBase
 
         stopwatch.Stop();
         LoggingService.Log($"Imported {imported} audiobooks in {stopwatch.Elapsed.TotalSeconds} seconds.");
-    }
-
-    public Task ImportAudiobookWithMultipleFilesAsync(object sender, RoutedEventArgs e) =>
-        ImportSelectedAudioFilesAsync(editOrder: false);
-
-    public Task ImportAudiobookWithCustomFileOrderAsync(object sender, RoutedEventArgs e) =>
-        ImportSelectedAudioFilesAsync(editOrder: true);
-
-    private async Task ImportSelectedAudioFilesAsync(bool editOrder)
-    {
-        var openPicker = new FileOpenPicker();
-        var window = App.Window;
-        var hWnd = WindowNative.GetWindowHandle(window);
-        InitializeWithWindow.Initialize(openPicker, hWnd);
-        openPicker.SuggestedStartLocation = PickerLocationId.Desktop;
-        openPicker.ViewMode = PickerViewMode.Thumbnail;
-        openPicker.FileTypeFilter.Add(".m4b");
-        openPicker.FileTypeFilter.Add(".m4a");
-        openPicker.FileTypeFilter.Add(".mp3");
-
-        var files = await openPicker.PickMultipleFilesAsync();
-        if (files.IsNullOrEmpty()) return;
-
-        var orderedFiles = AudiobookImporter.OrderByNaturalFileName(files, file => file.Name);
-        string[] filesArray;
-        if (editOrder)
-        {
-            // add the selected files to the observable collection
-            foreach (var file in orderedFiles)
-                SelectedFiles.Add(new SelectedFile(filePath: file.Path, fileName: file.Name));
-
-            try
-            {
-                // note: content dialog
-                if (await DialogService.ShowSelectFilesDialogAsync() != ContentDialogResult.Primary) return;
-                filesArray = SelectedFiles.Select(file => file.FilePath).ToArray();
-            }
-            finally
-            {
-                // clear selected files
-                SelectedFiles.Clear();
-            }
-        }
-        else
-            filesArray = orderedFiles.Select(file => file.Path).ToArray();
-
-        if (filesArray.Length == 0) return;
-
-        await _dispatcherQueue.EnqueueAsync(() => IsLoading = true);
-
-        _cancellationTokenSource = new CancellationTokenSource();
-        var token = _cancellationTokenSource.Token;
-
-        UpdateProgressDialogProperties(ProgressDialogPrefix = "Importing");
-
-        var totalBooks = 0;
-        var failedBooks = 0;
-
-        Stopwatch stopwatch = new();
-        stopwatch.Start();
-        try
-        {
-            // note: content dialog
-            await DialogService.ShowProgressDialogAsync("Importing Audiobooks", _cancellationTokenSource);
-
-            async Task ProgressCallback(int progress, int total, string title, bool didFail)
-            {
-                await _dispatcherQueue.EnqueueAsync(() =>
-                {
-                    totalBooks++;
-                    ProgressDialogProgress = ((double)progress / total * 100).ToInt();
-                    ProgressDialogPrefix = "Importing";
-                    ProgressDialogText = title;
-                    ProgressDialogTotalText = $"{progress} of {total}";
-                });
-
-                if (didFail)
-                {
-                    totalBooks--;
-                    failedBooks++;
-                    EnqueueNotification(new Notification
-                        { Message = $"Failed to import {title}!", Severity = InfoBarSeverity.Error });
-                }
-            }
-
-            await FileImporter.ImportFromMultipleFilesAsync(filesArray, token, ProgressCallback);
-        }
-        catch (OperationCanceledException)
-        {
-            EnqueueNotification(new Notification
-            {
-                Message = "Import operation was cancelled!", Severity = InfoBarSeverity.Warning
-            });
-        }
-        catch (Exception exception)
-        {
-            EnqueueNotification(new Notification
-            {
-                Message = "Failed to import audiobooks!", Severity = InfoBarSeverity.Error
-            });
-            LoggingService.LogError(exception, true);
-        }
-        await DialogService.CloseProgressDialogAsync();
-
-        if (failedBooks == 0)
-            EnqueueNotification(new Notification
-            {
-                Message = $"{totalBooks} Audiobooks imported successfully!", Severity = InfoBarSeverity.Success
-            });
-
-        await GetAudiobookListAsync();
-
-        stopwatch.Stop();
-        LoggingService.Log($"Imported {totalBooks} audiobooks in {stopwatch.Elapsed} seconds.");
-    }
-
-    /// <summary>
-    ///     Imports audiobooks from a user-selected JSON file.
-    /// </summary>
-    /// <param name="sender"></param>
-    /// <param name="e"></param>
-    public async void ImportFromUserSelectedJsonFileAsync(object sender, RoutedEventArgs e)
-    {
-        var openPicker = new FileOpenPicker();
-        var window = App.Window;
-        var hWnd = WindowNative.GetWindowHandle(window);
-        InitializeWithWindow.Initialize(openPicker, hWnd);
-        openPicker.SuggestedStartLocation = PickerLocationId.Desktop;
-        openPicker.ViewMode = PickerViewMode.Thumbnail;
-        openPicker.FileTypeFilter.Add(".audibly");
-
-        var file = await openPicker.PickSingleFileAsync();
-        if (file == null) return;
-
-        await ImportFromJsonFileAsync(file);
     }
 
     /// <summary>

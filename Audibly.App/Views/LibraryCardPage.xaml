@@ -43,7 +43,13 @@
             Modifiers="Control,Shift" />
     </Page.KeyboardAccelerators>
 
-    <RelativePanel Padding="36,36,48,0" x:Name="LayoutRoot">
+    <RelativePanel
+        AllowDrop="True"
+        Background="Transparent"
+        DragOver="LayoutRoot_OnDragOver"
+        Drop="LayoutRoot_OnDrop"
+        Padding="36,36,48,0"
+        x:Name="LayoutRoot">
         <!--  start panel (shown when no audiobooks have been imported yet)  -->
         <StackPanel
             Orientation="Vertical"
@@ -69,29 +75,9 @@
                 TextAlignment="Left" />
 
             <userControls:CustomHyperlinkButton
-                ButtonClick="{x:Bind ViewModel.ImportAudiobookAsync}"
+                ButtonClick="{x:Bind ViewModel.ImportAsync}"
                 Icon="&#xE8E5;"
-                Text="{x:Bind views:LibraryCardPage.ImportAudiobookText}" />
-
-            <userControls:CustomHyperlinkButton
-                ButtonClick="{x:Bind ViewModel.ImportAudiobooksFromDirectoryAsync}"
-                Icon="&#xED25;"
-                Text="{x:Bind views:LibraryCardPage.ImportAudiobooksFromDirectoryText}" />
-
-            <userControls:CustomHyperlinkButton
-                ButtonClick="{x:Bind ViewModel.ImportAudiobookWithMultipleFilesAsync}"
-                Icon="&#xE838;"
-                Text="{x:Bind views:LibraryCardPage.ImportAudiobookWithMultipleFilesText}" />
-
-            <userControls:CustomHyperlinkButton
-                ButtonClick="{x:Bind ViewModel.ImportAudiobookWithCustomFileOrderAsync}"
-                Icon="&#xE8CB;"
-                Text="{x:Bind views:LibraryCardPage.ImportAudiobookWithCustomFileOrderText}" />
-
-            <userControls:CustomHyperlinkButton
-                ButtonClick="{x:Bind ViewModel.ImportFromUserSelectedJsonFileAsync}"
-                Icon="&#xE896;"
-                Text="{x:Bind views:LibraryCardPage.ImportFromJsonFileText}" />
+                Text="{x:Bind views:LibraryCardPage.ImportText}" />
 
         </StackPanel>
 
@@ -210,37 +196,10 @@
                         ToolTipService.ToolTip="Refresh audiobooks" />
                     <AppBarSeparator />
                     <AppBarButton
-                        Icon="Download"
+                        Click="{x:Bind ViewModel.ImportAsync}"
                         Label="Import"
-                        ToolTipService.ToolTip="Import audiobooks">
+                        ToolTipService.ToolTip="Import audiobooks: files, folders or an Audibly backup">
                         <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE838;" />
-                        <AppBarButton.Flyout>
-                            <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                                <MenuFlyoutItem
-                                    Click="{x:Bind ViewModel.ImportAudiobookAsync}"
-                                    Icon="OpenFile"
-                                    Text="{x:Bind views:LibraryCardPage.ImportAudiobookText}" />
-                                <MenuFlyoutItem
-                                    Click="{x:Bind ViewModel.ImportAudiobooksFromDirectoryAsync}"
-                                    Icon="Folder"
-                                    Text="{x:Bind views:LibraryCardPage.ImportAudiobooksFromDirectoryText}" />
-                                <MenuFlyoutSeparator />
-                                <MenuFlyoutItem Click="{x:Bind ViewModel.ImportAudiobookWithMultipleFilesAsync}" Text="{x:Bind views:LibraryCardPage.ImportAudiobookWithMultipleFilesText}">
-                                    <MenuFlyoutItem.Icon>
-                                        <FontIcon Glyph="&#xE838;" />
-                                    </MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                                <MenuFlyoutItem
-                                    Click="{x:Bind ViewModel.ImportAudiobookWithCustomFileOrderAsync}"
-                                    Icon="Sort"
-                                    Text="{x:Bind views:LibraryCardPage.ImportAudiobookWithCustomFileOrderText}" />
-                                <MenuFlyoutSeparator />
-                                <MenuFlyoutItem
-                                    Click="{x:Bind ViewModel.ImportFromUserSelectedJsonFileAsync}"
-                                    Icon="Download"
-                                    Text="{x:Bind views:LibraryCardPage.ImportFromJsonFileText}" />
-                            </MenuFlyout>
-                        </AppBarButton.Flyout>
                     </AppBarButton>
                     <AppBarButton Label="Export" ToolTipService.ToolTip="Export audiobooks">
                         <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xEDE1;" />

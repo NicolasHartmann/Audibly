@@ -45,12 +45,24 @@ public class FileImportService : IImportFiles
         await ImportBooksAsync(books, cancellationToken, progressCallback);
     }
 
-    public async Task ImportDirectoriesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken,
+    public async Task ImportPathsAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken,
         Func<int, int, string, BookImportStatus, Task> progressCallback)
     {
-        var books = await Task.Run(() => AudiobookImporter.ScanDirectories(paths, cancellationToken),
+        var books = await Task.Run(() => AudiobookImporter.ScanSelection(paths, ReadAlbum, cancellationToken),
             cancellationToken);
         await ImportBooksAsync(books, cancellationToken, progressCallback);
+    }
+
+    private static string? ReadAlbum(string path)
+    {
+        try
+        {
+            return new Track(path).Album;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private async Task ImportBooksAsync(IReadOnlyList<IReadOnlyList<string>> books,
@@ -138,22 +150,6 @@ public class FileImportService : IImportFiles
             didFail = false;
         }
 
-        ImportCompleted?.Invoke();
-    }
-
-    public async Task ImportFromMultipleFilesAsync(string[] paths, CancellationToken cancellationToken,
-        Func<int, int, string, bool, Task> progressCallback)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var (title, status) = await ImportBookAsync(paths, cancellationToken);
-        if (status == BookImportStatus.AlreadyInLibrary)
-            App.ViewModel.EnqueueNotification(new Notification
-            {
-                Message = $"Audiobook is already in the library: {title}",
-                Severity = InfoBarSeverity.Warning
-            });
-
-        await progressCallback(1, 1, title, status != BookImportStatus.Imported);
         ImportCompleted?.Invoke();
     }
 

@@ -26,14 +26,11 @@ public interface IImportFiles
     Task ImportDirectoryAsync(string path, CancellationToken cancellationToken,
         Func<int, int, string, BookImportStatus, Task> progressCallback);
 
-    /// <summary>Imports several picked folders at once (see AudiobookImporter.ScanDirectories).</summary>
-    Task ImportDirectoriesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken,
+    /// <summary>Imports whatever was picked: files, folders or both (see AudiobookImporter.ScanSelection).</summary>
+    Task ImportPathsAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken,
         Func<int, int, string, BookImportStatus, Task> progressCallback);
 
     Task ImportFileAsync(string path, CancellationToken cancellationToken,
-        Func<int, int, string, bool, Task> progressCallback);
-
-    Task ImportFromMultipleFilesAsync(string[] paths, CancellationToken cancellationToken,
         Func<int, int, string, bool, Task> progressCallback);
 
     Task ImportFromJsonAsync(StorageFile file, CancellationToken cancellationToken,
