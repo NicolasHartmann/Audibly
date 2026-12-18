@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
 using static Audibly.App.Helpers.FolderDialog;
 
@@ -65,19 +66,39 @@ public static class ImportDialog
         public int OnButtonClicked(IntPtr customize, uint id)
         {
             if (id != FolderButtonId) return 0;
+            // a highlighted folder is the one meant; otherwise the folder that is open
+            FolderPath = HighlightedFolder() ?? OpenFolder();
+            // a virtual folder such as "This PC" has no path: keep the dialog open
+            if (FolderPath != null) dialog.Close(0);
+            return 0;
+        }
+
+        private string? HighlightedFolder()
+        {
             try
             {
-                dialog.GetFolder(out var folder);
-                FolderPath = FileSystemPath(folder);
+                dialog.GetCurrentSelection(out var item);
+                var path = FileSystemPath(item);
+                return Directory.Exists(path) ? path : null;
             }
             catch (Exception)
             {
-                // a virtual folder such as "This PC" has no path: keep the dialog open
-                return 0;
+                // nothing highlighted
+                return null;
             }
+        }
 
-            dialog.Close(0);
-            return 0;
+        private string? OpenFolder()
+        {
+            try
+            {
+                dialog.GetFolder(out var folder);
+                return FileSystemPath(folder);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         public int OnItemSelected(IntPtr customize, uint id, uint item) => NotImplemented;

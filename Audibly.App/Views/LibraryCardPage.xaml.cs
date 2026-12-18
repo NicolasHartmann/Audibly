@@ -21,6 +21,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Navigation;
 using Sentry;
 using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
 
@@ -49,6 +50,13 @@ public sealed partial class LibraryCardPage : Page
     // tags ticked in the filter flyout; a book needs one of them
     private readonly HashSet<string> _tickedTags = new(StringComparer.CurrentCultureIgnoreCase);
     private readonly DispatcherQueue _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        // the book listened to last comes first, also when coming back from the player
+        ViewModel.SortLibrary();
+    }
 
     public LibraryCardPage()
     {

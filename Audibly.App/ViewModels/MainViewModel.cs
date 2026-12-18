@@ -382,6 +382,25 @@ public class MainViewModel : BindableBase
     /// <summary>
     ///     Gets the complete list of audiobooks from the database.
     /// </summary>
+    /// <summary>
+    ///     Puts the loaded books into library order again (see <see cref="LibraryOrder" />), so the
+    ///     book just listened to moves to the front without reloading the library.
+    /// </summary>
+    public void SortLibrary()
+    {
+        var ordered = LibraryOrder.Sort(AudiobooksForFilter, book => book.DateLastPlayed, book => book.Title);
+        AudiobooksForFilter.Clear();
+        AudiobooksForFilter.AddRange(ordered);
+
+        // Move keeps the shown tiles (and a filter that hides some of them) instead of rebuilding
+        var shown = LibraryOrder.Sort(Audiobooks, book => book.DateLastPlayed, book => book.Title);
+        for (var i = 0; i < shown.Count; i++)
+        {
+            var from = Audiobooks.IndexOf(shown[i]);
+            if (from != i) Audiobooks.Move(from, i);
+        }
+    }
+
     public async Task GetAudiobookListAsync(bool firstRun = false)
     {
         try
@@ -1202,25 +1221,32 @@ public class MainViewModel : BindableBase
     /// <summary>The one import: files, folders or Audibly backups, picked in the import dialog.</summary>
     public async void ImportAsync()
     {
-        var paths = ImportDialog.Pick(WindowNative.GetWindowHandle(App.Window));
+        IReadOnlyList<string> paths;
+        try
+        {
+            paths = ImportDialog.Pick(WindowNative.GetWindowHandle(App.Window));
+        }
+        catch (Exception e)
+        {
+            EnqueueNotification(new Notification
+                { Message = "Could not open the import dialog.", Severity = InfoBarSeverity.Error });
+            LoggingService.LogError(e, true);
+            return;
+        }
+
         if (paths.Count > 0) await ImportPathsAsync(paths);
     }
 
     /// <summary>
-    ///     Imports whatever was picked or dropped: audio files and folders become books (see
-    ///     AudiobookImporter.ScanSelection), .audibly backups are restored afterwards.
+    ///     Imports whatever was picked or dropped, under one progress dialog: audio files and folders
+    ///     become books (see AudiobookImporter.ScanSelection), .audibly backups are restored.
     /// </summary>
     public async Task ImportPathsAsync(IReadOnlyList<string> paths)
     {
-        var backups = paths.Where(path =>
+        var backups = paths.Where(path => System.IO.File.Exists(path) &&
             string.Equals(System.IO.Path.GetExtension(path), ".audibly", StringComparison.OrdinalIgnoreCase)).ToList();
         var audioPaths = paths.Except(backups).ToList();
-        if (audioPaths.Count > 0) await ImportBooksAsync(audioPaths);
-        foreach (var backup in backups) await ImportFromJsonFileAsync(await StorageFile.GetFileFromPathAsync(backup));
-    }
 
-    private async Task ImportBooksAsync(IReadOnlyList<string> audioPaths)
-    {
         // todo: idk if i want the loading progress bar to be shown or not
         await _dispatcherQueue.EnqueueAsync(() => IsLoading = true);
 
@@ -1261,7 +1287,12 @@ public class MainViewModel : BindableBase
                 });
             }
 
-            await FileImporter.ImportPathsAsync(audioPaths, token, ProgressCallback);
+            if (audioPaths.Count > 0) await FileImporter.ImportPathsAsync(audioPaths, token, ProgressCallback);
+            foreach (var backup in backups)
+                // a book of the backup that is already in the library counts as failed there
+                await FileImporter.ImportFromJsonAsync(await StorageFile.GetFileFromPathAsync(backup), token,
+                    (progress, total, title, didFail) => ProgressCallback(progress, total, title,
+                        didFail ? BookImportStatus.Failed : BookImportStatus.Imported));
             completed = true;
         }
         catch (OperationCanceledException)
@@ -1306,87 +1337,6 @@ public class MainViewModel : BindableBase
 
         stopwatch.Stop();
         LoggingService.Log($"Imported {imported} audiobooks in {stopwatch.Elapsed.TotalSeconds} seconds.");
-    }
-
-    /// <summary>
-    ///     Imports audiobooks from a JSON file.
-    /// </summary>
-    /// <param name="file"></param>
-    private async Task ImportFromJsonFileAsync(StorageFile file)
-    {
-        await _dispatcherQueue.EnqueueAsync(() => IsLoading = true);
-
-        _cancellationTokenSource = new CancellationTokenSource();
-        var token = _cancellationTokenSource.Token;
-
-        UpdateProgressDialogProperties(ProgressDialogPrefix = "Importing");
-
-        var totalBooks = 0;
-        var failedBooks = 0;
-
-        Stopwatch stopwatch = new();
-        stopwatch.Start();
-        try
-        {
-            // note: content dialog
-            await DialogService.ShowProgressDialogAsync("Importing Audiobooks", _cancellationTokenSource);
-
-            async Task ProgressCallback(int progress, int total, string title, bool didFail)
-            {
-                await _dispatcherQueue.EnqueueAsync(() =>
-                {
-                    totalBooks++;
-                    ProgressDialogProgress = ((double)progress / total * 100).ToInt();
-                    ProgressDialogPrefix = "Importing";
-                    ProgressDialogText = title;
-                    ProgressDialogTotalText = $"{progress} of {total}";
-                });
-
-                if (didFail)
-                {
-                    totalBooks--;
-                    failedBooks++;
-                    EnqueueNotification(new Notification
-                        { Message = $"Failed to import {title}!", Severity = InfoBarSeverity.Error });
-                }
-            }
-
-            await FileImporter.ImportFromJsonAsync(file, token, ProgressCallback);
-        }
-        catch (OperationCanceledException)
-        {
-            EnqueueNotification(new Notification
-            {
-                Message = "Import operation was cancelled!", Severity = InfoBarSeverity.Warning
-            });
-        }
-        catch (Exception e)
-        {
-            EnqueueNotification(new Notification
-            {
-                Message = "Failed to import audiobooks!", Severity = InfoBarSeverity.Error
-            });
-            LoggingService.LogError(e, true);
-        }
-
-        await DialogService.CloseProgressDialogAsync();
-
-        if (failedBooks > 0)
-            EnqueueNotification(new Notification
-            {
-                Message = $"{failedBooks} Audiobooks failed to import!", Severity = InfoBarSeverity.Error
-            });
-
-        if (totalBooks > 0)
-            EnqueueNotification(new Notification
-            {
-                Message = $"{totalBooks} Audiobooks imported successfully!", Severity = InfoBarSeverity.Success
-            });
-
-        await GetAudiobookListAsync(true);
-
-        stopwatch.Stop();
-        LoggingService.Log($"Imported {totalBooks} audiobooks in {stopwatch.Elapsed} seconds.");
     }
 
     #endregion
