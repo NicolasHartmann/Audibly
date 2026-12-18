@@ -29,8 +29,11 @@ public class SqlAudiobookRepository(AudiblyContext db) : IAudiobookRepository
     public async Task<IEnumerable<Audiobook>> GetAsync()
     {
         // each call has its own context, which is thrown away afterwards: tracking would only cost time
+        // library order: last listened first, books never listened to after them by title
         return await WithFilesAndChapters()
-            .OrderBy(audiobook => audiobook.Title)
+            .OrderBy(audiobook => audiobook.DateLastPlayed == null)
+            .ThenByDescending(audiobook => audiobook.DateLastPlayed)
+            .ThenBy(audiobook => audiobook.Title)
             .ToListAsync();
     }
 

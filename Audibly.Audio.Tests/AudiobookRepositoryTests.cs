@@ -90,6 +90,24 @@ public sealed class AudiobookRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task All_books_come_last_listened_first_then_unplayed_by_title()
+    {
+        using (var db = new AudiblyContext(_options))
+        {
+            var zeta = NewBook("Zeta", files: 1, chaptersPerFile: 1);
+            zeta.DateLastPlayed = new DateTime(2026, 12, 1);
+            var alpha = NewBook("Alpha", files: 1, chaptersPerFile: 1);
+            alpha.DateLastPlayed = new DateTime(2026, 12, 10);
+            db.Audiobooks.AddRange(zeta, alpha, NewBook("Beta", files: 1, chaptersPerFile: 1));
+            db.SaveChanges();
+        }
+
+        var titles = (await Repository().GetAsync()).Select(book => book.Title);
+
+        Assert.Equal(["Alpha", "Zeta", "Beta", "Book", "Other"], titles);
+    }
+
+    [Fact]
     public async Task One_book_loads_files_and_chapters_without_joining_them() =>
         AssertFilesAndChaptersInOrder(await Repository().GetAsync(_book.Id));
 
