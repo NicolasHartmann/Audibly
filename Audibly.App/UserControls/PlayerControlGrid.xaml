@@ -250,6 +250,10 @@
                                     Text="15 minutes" />
                                 <MenuFlyoutItem
                                     Click="TimerMenuItem_Click"
+                                    Tag="1500"
+                                    Text="25 minutes" />
+                                <MenuFlyoutItem
+                                    Click="TimerMenuItem_Click"
                                     Tag="1800"
                                     Text="30 minutes" />
                                 <MenuFlyoutItem
