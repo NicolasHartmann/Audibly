@@ -16,8 +16,8 @@
 
 		<ApplicationTitle>Audibly</ApplicationTitle>
 		<ApplicationId>app.audibly.mobile</ApplicationId>
-		<ApplicationDisplayVersion>0.7</ApplicationDisplayVersion>
-		<ApplicationVersion>7</ApplicationVersion>
+		<ApplicationDisplayVersion>0.8</ApplicationDisplayVersion>
+		<ApplicationVersion>8</ApplicationVersion>
 
 		<!-- Android 8: the oldest version with notification channels, which the playback service needs -->
 		<SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
