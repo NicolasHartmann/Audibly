@@ -112,6 +112,26 @@ common on Xiaomi, Huawei and Samsung phones. Long-press the app icon → *App in
 Changes in this fork compared with the original Audibly 2.2.10 (released 8 July 2026), newest first. The changes of
 the original project up to 2.2.10 are in [CHANGELOG.md](CHANGELOG.md).
 
+### 19 December 2026 — Windows 2.2.13, Android 0.8
+
+- **Windows: one Import for everything.** One menu entry replaces the five import entries. Pick one file, several
+  files, a folder (button "Import this folder" in the dialog) or a mix, or drop them onto the library: every .m4b is a
+  book of its own, files of one album become one book, folders are split as before, and a .audibly backup is
+  restored. One summary at the end.
+- **Windows: last listened book first.** The library starts with the most recently listened book, then the others by
+  when they were listened to; books never played follow by title.
+- **Windows: Read Along takes the ebook's language.** The audio language is set from the EPUB, so German books are no
+  longer matched with English speech recognition and stop following after the first chapter. A note appears when a
+  book was prepared in another language than its ebook, or when less than half of the text was matched.
+- **Android: continue where another device stopped, right after opening the app.** With the book already loaded the
+  app looks at the other devices at once and again after 5 and 15 seconds, so cloud apps have time to fetch the
+  newest file. The first Play waits up to 3 seconds for that answer and shows the question if another device is
+  further.
+- **Android Auto.** Audibly shows up as a media app in the car with the audiobooks, last listened first; position,
+  statistics and sync work as on the phone, and the car's play button resumes the last book.
+- **Windows and Android: sleep timer for 25 minutes.**
+- **Android: new app icon**, the green Audibly wave.
+
 ### 9 December 2026 — Windows 2.2.12, Android 0.7
 
 - **Windows and Android: a newer position from another device shows up sooner.** The question "Continue where you

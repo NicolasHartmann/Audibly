@@ -118,17 +118,14 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="Text" xml:space="preserve">
-    <value>## What's New in Audibly Fork 2.2.12
+    <value>## What's New in Audibly Fork 2.2.13
 
 ### New
 
-- **Positions from your other devices show up sooner**: "Continue where you left off?" no longer waits until the book is opened again. It comes a moment after another device's file arrives in the sync folder and when the window comes back to the front. Nothing is asked while playing.
-- **Large libraries load faster**: books with many files and chapters no longer slow down loading the library.
-
-### Fixes
-
-- Choosing a place in another chapter, for example in Read Along, no longer jumps back to that chapter's start.
-- Read Along keeps its highlighting in chapters after parts of the audiobook that have no text in the ebook; stray words matched far from the reading position are dropped.
+- **One Import for everything**: pick one file, several files, a folder or a mix, or drop them onto the library. Audibly works out which books that is: every .m4b is a book, files of one album become one book, and folders are split as before. A .audibly backup is restored. One summary at the end says what was imported.
+- **Last listened book first**: the library starts with the book you listened to most recently.
+- **Read Along takes the ebook's language**: the audio language is set from the EPUB, so German books are no longer matched with English speech recognition. A note appears when a book was prepared in another language than its ebook, or when only little of the text was matched; choose Prepare again then.
+- **Sleep timer: 25 minutes**: a new choice between 15 and 30 minutes.
 
 All changes: github.com/NicolasHartmann/Audibly#changelog</value>
   </data>
