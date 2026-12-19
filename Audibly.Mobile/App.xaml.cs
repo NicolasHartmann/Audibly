@@ -34,8 +34,7 @@ public partial class App : Application
 			try
 			{
 				if (Playback() is not { } playback) return;
-				playback.IsInForeground = true;
-				await playback.CheckOtherDevicesAsync();
+				await playback.CameForwardAsync();
 			}
 			catch (Exception e)
 			{

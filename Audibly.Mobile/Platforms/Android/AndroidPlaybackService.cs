@@ -33,22 +33,7 @@ public sealed class AndroidPlaybackService : Java.Lang.Object, IPlaybackService,
         bool play)
     {
         var controller = await ConnectAsync();
-        var mediaItems = new List<MediaItem>();
-        for (var index = 0; index < items.Count; index++)
-        {
-            var item = items[index];
-            var metadata = new MediaMetadata.Builder()!
-                .SetTitle(item.Title)!
-                .SetArtist(item.Author)!;
-            if (!string.IsNullOrEmpty(item.CoverPath) && File.Exists(item.CoverPath))
-                metadata.SetArtworkUri(Android.Net.Uri.FromFile(new Java.IO.File(item.CoverPath)));
-            mediaItems.Add(new MediaItem.Builder()!
-                .SetMediaId(index.ToString())!
-                .SetUri(item.Location)!
-                .SetMediaMetadata(metadata.Build())!
-                .Build()!);
-        }
-
+        var mediaItems = PlaybackMediaItems.From(items);
         controller.SetMediaItems(mediaItems, System.Math.Clamp(sourceIndex, 0, System.Math.Max(0, items.Count - 1)),
             (long)System.Math.Max(0, positionMs));
         controller.SetPlaybackSpeed((float)speed);
@@ -114,4 +99,29 @@ public sealed class AndroidPlaybackService : Java.Lang.Object, IPlaybackService,
 
     void IPlayerListener.OnPlayerError(PlaybackException? error) =>
         Failed?.Invoke(error?.Message ?? "The file could not be played.");
+}
+
+/// <summary>The player's items for the files of a book, shared by the app's controller and the session.</summary>
+internal static class PlaybackMediaItems
+{
+    public static List<MediaItem> From(IReadOnlyList<PlaybackItem> items)
+    {
+        var mediaItems = new List<MediaItem>();
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            var metadata = new MediaMetadata.Builder()!
+                .SetTitle(item.Title)!
+                .SetArtist(item.Author)!;
+            if (!string.IsNullOrEmpty(item.CoverPath) && File.Exists(item.CoverPath))
+                metadata.SetArtworkUri(Android.Net.Uri.FromFile(new Java.IO.File(item.CoverPath)));
+            mediaItems.Add(new MediaItem.Builder()!
+                .SetMediaId(index.ToString())!
+                .SetUri(item.Location)!
+                .SetMediaMetadata(metadata.Build())!
+                .Build()!);
+        }
+
+        return mediaItems;
+    }
 }

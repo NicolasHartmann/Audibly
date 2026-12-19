@@ -164,18 +164,66 @@ public sealed class PlaybackCoordinator
     public async Task RestoreAsync()
     {
         if (Book != null) return;
-        // the light list finds the book; only that one book is read with its chapters
-        var books = await _data.LoadLibraryAsync();
-        var last = books.FirstOrDefault(candidate => candidate.IsNowPlaying)
-                   ?? books.Where(candidate => candidate.DateLastPlayed != null)
-                       .OrderByDescending(candidate => candidate.DateLastPlayed)
-                       .FirstOrDefault();
-        if (last == null) return;
-        var book = await _data.LoadBookAsync(last.Id);
+        if (await LastBookIdAsync() is not { } last) return;
+        var book = await _data.LoadBookAsync(last);
         if (book != null && Book == null) await OpenAsync(book, false);
     }
 
     public async Task OpenAsync(Audiobook book, bool play)
+    {
+        var start = await BeginOpenAsync(book, play);
+        await _player.OpenAsync(start.Items, start.SourceIndex, start.PositionMs, start.Speed, play);
+        await FinishOpenAsync(book);
+    }
+
+    /// <summary>
+    ///     Opens a book that a car or another media app asked for. The session sets the returned
+    ///     files on the player itself; everything else happens as when the listener opens the book.
+    ///     Null when the book is not in the library or has no files.
+    /// </summary>
+    public async Task<PlaybackStart?> OpenForMediaRequestAsync(Guid bookId)
+    {
+        if (Book is { } open && open.Id == bookId) return await StartOfOpenBookAsync(open);
+        var book = await _data.LoadBookAsync(bookId);
+        if (book == null || book.SourcePaths.Count == 0) return null;
+        var start = await BeginOpenAsync(book, true);
+        _ = FinishAfterPlayerAsync(book);
+        return start;
+    }
+
+    /// <summary>
+    ///     What a car's "resume" plays: the open book, or else the one listened to last. Null with
+    ///     an empty library.
+    /// </summary>
+    public async Task<PlaybackStart?> ResumeForMediaRequestAsync()
+    {
+        if (Book is { } open) return await StartOfOpenBookAsync(open);
+        var last = await LastBookIdAsync();
+        return last is { } id ? await OpenForMediaRequestAsync(id) : null;
+    }
+
+    private async Task<PlaybackStart> StartOfOpenBookAsync(Audiobook book)
+    {
+        ReadPosition();
+        await SaveAsync();
+        return new PlaybackStart(Items(book), book.CurrentSourceFileIndex, CurrentFileMs, book.PlaybackSpeed);
+    }
+
+    // the session sets the files after the request returns; the rest waits a moment for that
+    private async Task FinishAfterPlayerAsync(Audiobook book)
+    {
+        await Task.Yield();
+        try
+        {
+            await FinishOpenAsync(book);
+        }
+        catch (Exception e)
+        {
+            System.Diagnostics.Debug.WriteLine("[Playback] media request open failed: " + e);
+        }
+    }
+
+    private async Task<PlaybackStart> BeginOpenAsync(Audiobook book, bool play)
     {
         if (Book != null && Book.Id != book.Id)
         {
@@ -190,6 +238,9 @@ public sealed class PlaybackCoordinator
         if (!ReferenceEquals(Book, book)) _chapterTimer = null;
         Book = book;
         PendingOffer = null;
+        _playAfterAnswer = false;
+        // a book opened paused is checked before its first Play; one opened playing is the listener's choice
+        _checkedSincePlay = play;
         book.IsNowPlaying = true;
         // DateLastPlayed is only set while listening: the other devices compare it to decide whose
         // position is newer, and merely opening a book must not make this device look newer.
@@ -198,15 +249,31 @@ public sealed class PlaybackCoordinator
 
         var index = Math.Clamp(book.CurrentSourceFileIndex, 0, Math.Max(0, book.SourcePaths.Count - 1));
         book.CurrentSourceFileIndex = index;
-        var items = book.SourcePaths
-            .Select(file => new PlaybackItem(file.FilePath, book.Title ?? string.Empty, book.Author ?? string.Empty,
-                book.CoverImagePath))
-            .ToList();
-        await _player.OpenAsync(items, index, CurrentFileMs, book.PlaybackSpeed, play);
+        return new PlaybackStart(Items(book), index, CurrentFileMs, book.PlaybackSpeed);
+    }
+
+    private async Task FinishOpenAsync(Audiobook book)
+    {
         EnsureTimer();
         await SaveAsync();
         Changed?.Invoke();
         _ = LookForOtherDevicesAsync(book.Id);
+    }
+
+    private static List<PlaybackItem> Items(Audiobook book) => book.SourcePaths
+        .Select(file => new PlaybackItem(file.FilePath, book.Title ?? string.Empty, book.Author ?? string.Empty,
+            book.CoverImagePath))
+        .ToList();
+
+    private async Task<Guid?> LastBookIdAsync()
+    {
+        // the light list finds the book; only that one book is read with its chapters
+        var books = await _data.LoadLibraryAsync();
+        var last = books.FirstOrDefault(candidate => candidate.IsNowPlaying)
+                   ?? books.Where(candidate => candidate.DateLastPlayed != null)
+                       .OrderByDescending(candidate => candidate.DateLastPlayed)
+                       .FirstOrDefault();
+        return last?.Id;
     }
 
     /// <summary>Stops and unloads the open book when it is the one being removed from the library.</summary>
@@ -222,15 +289,46 @@ public sealed class PlaybackCoordinator
         Changed?.Invoke();
     }
 
-    public void PlayPause()
+    public async void PlayPause()
     {
-        if (Book == null) return;
+        if (Book is not { } book) return;
         if (WantsToPlay)
         {
             _player.Pause();
             return;
         }
 
+        // The first Play after the app came to the front looks at the other devices first: once
+        // this device plays, its position is the newest and another device's place is never offered.
+        if (!_checkedSincePlay && !_checkingBeforePlay)
+        {
+            _checkingBeforePlay = true;
+            try
+            {
+                await Task.WhenAny(LookForOtherDevicesAsync(book.Id), Task.Delay(BeforePlayWait));
+            }
+            finally
+            {
+                _checkingBeforePlay = false;
+            }
+
+            if (Book?.Id != book.Id || WantsToPlay) return;
+            if (PendingOffer != null)
+            {
+                // the question is on screen; either answer starts playback
+                _playAfterAnswer = true;
+                Changed?.Invoke();
+                return;
+            }
+        }
+        else if (_checkingBeforePlay) return;
+
+        StartPlayback();
+    }
+
+    private void StartPlayback()
+    {
+        _checkedSincePlay = true;
         // Play on a finished book starts it over instead of doing nothing
         if (_player.HasEnded) SeekTo(0, 0);
         _player.Play();
@@ -317,7 +415,15 @@ public sealed class PlaybackCoordinator
             _ = SaveAsync();
         }
 
+        PlayIfAsked();
         Changed?.Invoke();
+    }
+
+    private void PlayIfAsked()
+    {
+        if (!_playAfterAnswer) return;
+        _playAfterAnswer = false;
+        if (Book != null && !WantsToPlay) StartPlayback();
     }
 
     /// <summary>The listener chose to stay; this state of the other device is not offered again.</summary>
@@ -326,6 +432,7 @@ public sealed class PlaybackCoordinator
         if (PendingOffer is not { } offer) return;
         PendingOffer = null;
         _sync.Decline(offer);
+        PlayIfAsked();
         Changed?.Invoke();
     }
 
@@ -333,7 +440,49 @@ public sealed class PlaybackCoordinator
     ///     False while the app is in the background; the app sets it. Nobody could see an offer
     ///     then, so the sync folder is not read for one.
     /// </summary>
-    public bool IsInForeground { get; set; } = true;
+    public bool IsInForeground
+    {
+        get => _isInForeground;
+        set
+        {
+            // after a while in the background another device may have moved on
+            if (!value) _checkedSincePlay = false;
+            _isInForeground = value;
+        }
+    }
+
+    private bool _isInForeground = true;
+
+    // true once this device played since the app last came to the front; until then Play checks first
+    private bool _checkedSincePlay;
+    private bool _checkingBeforePlay;
+    private bool _playAfterAnswer;
+
+    /// <summary>How long Play waits for the sync folder before it plays anyway.</summary>
+    private static readonly TimeSpan BeforePlayWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    ///     When the app comes to the front the sync folder is read right away and twice more a little
+    ///     later: a cloud app often needs some seconds to fetch a file another device wrote.
+    /// </summary>
+    private static readonly TimeSpan[] ComingForwardRetries = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)];
+
+    private int _comingForward;
+
+    /// <summary>The app's window or the player page came to the front.</summary>
+    public async Task CameForwardAsync()
+    {
+        IsInForeground = true;
+        var round = ++_comingForward;
+        await CheckOtherDevicesAsync();
+        foreach (var delay in ComingForwardRetries)
+        {
+            await Task.Delay(delay);
+            // a newer call took over, or the listener started playing or left the app
+            if (round != _comingForward || !IsInForeground || WantsToPlay) return;
+            await CheckOtherDevicesAsync();
+        }
+    }
 
     /// <summary>
     ///     Looks again whether another device is further in the open book: when the app comes back to
@@ -351,7 +500,8 @@ public sealed class PlaybackCoordinator
         {
             var offer = await _sync.OfferForAsync(bookId);
             if (offer == null) return;
-            MainThread.BeginInvokeOnMainThread(() =>
+            // awaited, so Play sees the question once this returns
+            await MainThread.InvokeOnMainThreadAsync(() =>
             {
                 if (Book?.Id != bookId) return;
                 // the same question is on screen already

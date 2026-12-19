@@ -89,15 +89,36 @@ public sealed class AndroidSyncFolderAccess : ISyncFolderAccess
     private sealed class TreeFolder(Context context, Uri tree) : ISyncFolder
     {
         public Task<IReadOnlyList<string>> ListAsync() => Task.Run<IReadOnlyList<string>>(() =>
-            Folder(create: false)?.ListFiles()
+        {
+            var folder = Folder(create: false);
+            if (folder == null) return [];
+            Refresh(folder.Uri);
+            return folder.ListFiles()
                 .Where(file => file.IsFile && file.Name != null)
                 .Select(file => file.Name!)
-                .ToList() ?? []);
+                .ToList();
+        });
+
+        // Cloud apps such as Google Drive answer from their own copy, which may be older than what
+        // another device wrote a moment ago. Asking for a refresh lets them fetch it first; a
+        // provider that does not support it just ignores the request.
+        private void Refresh(Uri uri)
+        {
+            try
+            {
+                context.ContentResolver!.Refresh(uri, null, null);
+            }
+            catch (Exception e)
+            {
+                System.Diagnostics.Debug.WriteLine("[Sync] refresh not supported: " + e.Message);
+            }
+        }
 
         public Task<string?> ReadAsync(string fileName) => Task.Run(() =>
         {
             var file = Folder(create: false)?.FindFile(fileName);
             if (file == null || !file.IsFile) return null;
+            Refresh(file.Uri);
             using var input = context.ContentResolver!.OpenInputStream(file.Uri)
                               ?? throw new IOException("The sync file could not be opened: " + fileName);
             using var reader = new StreamReader(input);

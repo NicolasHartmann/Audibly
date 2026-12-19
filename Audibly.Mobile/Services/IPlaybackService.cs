@@ -3,6 +3,9 @@ namespace Audibly.Mobile.Services;
 /// <summary>One file of the book that is handed to the platform's player.</summary>
 public sealed record PlaybackItem(string Location, string Title, string Author, string? CoverPath);
 
+/// <summary>The files of a book and where in them playback starts.</summary>
+public sealed record PlaybackStart(IReadOnlyList<PlaybackItem> Items, int SourceIndex, double PositionMs, double Speed);
+
 /// <summary>
 ///     The platform's audio player, reduced to what the app needs. Positions are audio time in
 ///     milliseconds within the file at <see cref="SourceIndex" />.
