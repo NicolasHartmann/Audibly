@@ -10,7 +10,7 @@ namespace Audibly.Mobile.Views;
 /// </summary>
 public partial class PlayerPage : ContentPage
 {
-    private static readonly int[] TimerMinutes = [5, 10, 15, 30, 45, 60];
+    private static readonly int[] TimerMinutes = [5, 10, 15, 25, 30, 45, 60];
     private static readonly double[] SpeedQuickPicks = [1.0, 1.25, 1.5, 1.75, 2.0];
 
     /// <summary>While the page shows a paused book, the other devices are read this often.</summary>
