@@ -348,6 +348,34 @@ foreach (var (body, name) in new[]
     Check(Describe(wrapped).EndsWith("Part 2.1/1/5", StringComparison.Ordinal), name + ": " + Describe(wrapped));
 }
 
+// --- audio language from the EPUB, and how much of the text was matched ---
+string LanguageEpub(string? metadata)
+{
+    var path = Path.Combine(Path.GetTempPath(), "audibly-language-" + Guid.NewGuid().ToString("N") + ".epub");
+    using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
+    void Put(string name, string text)
+    {
+        using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+        writer.Write(text);
+    }
+    Put("META-INF/container.xml", """<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""");
+    Put("OEBPS/content.opf", $"""<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{metadata}</metadata><manifest/><spine/></package>""");
+    return path;
+}
+Check(await EpubLanguage.ReadAsync(LanguageEpub("<dc:language>de</dc:language>")) == "de", "epub language read from the package metadata");
+Check(await EpubLanguage.ReadAsync(LanguageEpub("<dc:language> de-DE </dc:language><dc:language>en</dc:language>")) == "de", "first epub language, region dropped");
+Check(await EpubLanguage.ReadAsync(LanguageEpub("<dc:language>EN_us</dc:language>")) == "en", "epub language case and underscore normalised");
+Check(await EpubLanguage.ReadAsync(LanguageEpub("<dc:language>und</dc:language>")) is null, "undetermined epub language ignored");
+Check(await EpubLanguage.ReadAsync(LanguageEpub("<dc:language>Deutsch</dc:language>")) is null, "epub language that is no language code ignored");
+Check(await EpubLanguage.ReadAsync(LanguageEpub("")) is null, "epub without language");
+Check(await EpubLanguage.ReadAsync(Path.Combine(Path.GetTempPath(), "missing-" + Guid.NewGuid() + ".epub")) is null, "missing epub has no language");
+Check(EpubLanguage.Same("de", "de-DE") && EpubLanguage.Same("EN", "en") && !EpubLanguage.Same("en", "de"), "languages compared by their main code");
+var covered = new AlignmentMap { Passages = [new() { Text = new string('a', 30) }, new() { Text = new string('b', 70) }] };
+Check(covered.MatchedTextFraction() == 0, "no cues, nothing matched");
+covered.Passages[0].Cues.Add(new Cue { Id = "m" });
+Check(Math.Abs(covered.MatchedTextFraction() - 0.3) < 1e-9, "matched share weighted by text length");
+Check(new AlignmentMap().MatchedTextFraction() == 0, "empty map matched nothing");
+
 Console.WriteLine($"{checks} checks passed");
 
 sealed class ImmediateProgress(Action<string> report) : IProgress<string>

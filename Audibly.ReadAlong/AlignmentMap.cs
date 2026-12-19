@@ -86,6 +86,21 @@ public sealed class AlignmentMap
                     throw new InvalidDataException("Overlapping timing cues are ambiguous.");
     }
 
+    /// <summary>
+    ///     The share of the book's text, by length, in passages that have narration timing. A low share usually
+    ///     means the wrong audio language or a different edition of the book.
+    /// </summary>
+    public double MatchedTextFraction()
+    {
+        long total = 0, matched = 0;
+        foreach (var passage in Passages)
+        {
+            total += passage.Text.Length;
+            if (passage.Cues.Count > 0) matched += passage.Text.Length;
+        }
+        return total > 0 ? (double)matched / total : 0;
+    }
+
     // Media position is source-local seconds, independent of playback speed and chapter offsets.
     public (Cue Cue, Passage Passage)? Find(int sourceIndex, double seconds)
     {

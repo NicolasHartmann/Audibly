@@ -26,6 +26,7 @@ public sealed partial class ReadAlongPanel : UserControl
     private AlignmentMap? _map;
     private BookAssociation? _association;
     private Guid? _book;
+    private string? _epubLanguage;
     private Passage? _lastPassage;
     private Cue? _lastCue;
     private readonly NarrationFollower _follower = new();
@@ -149,6 +150,7 @@ public sealed partial class ReadAlongPanel : UserControl
         _operation?.Cancel();
         var operation = _operation = new CancellationTokenSource(); var token = operation.Token;
         _book = Book?.Id; _map = null; _association = null; _lastPassage = null; _lastCue = null;
+        _epubLanguage = null; AudioLanguage.Text = "en";
         ClearFailure();
         Passages.ItemsSource = null; ShowChapters([]); SetBusy(false); _follow = true;
         if (Book is not { } book) { StatusText.Text = "Open an audiobook first."; return; }
@@ -170,14 +172,17 @@ public sealed partial class ReadAlongPanel : UserControl
                     return saved is null ? null : await ReadingLayout.CreateAsync(saved, token);
                 }, token);
             var chapters = map is null ? [] : await ReadingChapters.CreateAsync(map, token);
+            var epubLanguage = await EpubLanguage.ReadAsync(association.EpubPath, token);
             token.ThrowIfCancellationRequested();
             if (_operation != operation) return;
-            _association = association; _map = map;
+            _association = association; _map = map; _epubLanguage = epubLanguage;
+            // the ebook's own language is what the narration should be matched in
+            AudioLanguage.Text = epubLanguage ?? map?.Language ?? "en";
             App.PlayerViewModel.ReadAlongDocument = map;
             UpdateSetup();
             Passages.ItemsSource = map?.Passages;
             ShowChapters(chapters);
-            StatusText.Text = map is not null ? "Ready · published EPUB text · click an aligned word to seek"
+            StatusText.Text = map is not null ? MatchWarning(map, epubLanguage) ?? "Ready · published EPUB text · click an aligned word to seek"
                 : association.Error?.Contains("only supports EPUB 3", StringComparison.Ordinal) == true
                     ? "Your ebook uses EPUB 2. This version can convert a working copy automatically. Choose Prepare Read Along to retry."
                     : association.Error ?? "EPUB attached. Choose Prepare Read Along to begin.";
@@ -197,6 +202,11 @@ public sealed partial class ReadAlongPanel : UserControl
             if (_operation == operation) ShowFailure(e.Message + " Attach an EPUB or generate alignment again.", context: e.ToString());
             // Keep association available for regeneration when only the map is stale.
             if (_operation == operation) try { _association = await _store.LoadAsync(book.Id); } catch { }
+            if (_operation == operation && _association is { } kept &&
+                await EpubLanguage.ReadAsync(kept.EpubPath) is { } language && _operation == operation)
+            {
+                _epubLanguage = language; AudioLanguage.Text = language;
+            }
             if (_operation == operation) UpdateSetup();
         }
     }
@@ -253,7 +263,7 @@ public sealed partial class ReadAlongPanel : UserControl
             ShowChapters(chapters);
             App.PlayerViewModel.ReadAlongDocument = map;
             _follow = true; _lastPassage = null; _lastCue = null;
-            StatusText.Text = "Ready · reliable word timing · gaps remain unhighlighted";
+            StatusText.Text = (map is null ? null : MatchWarning(map, _epubLanguage)) ?? "Ready · reliable word timing · gaps remain unhighlighted";
         }
         catch (OperationCanceledException) { if (_operation == operation) StatusText.Text = "Cancelled. Completed audio analysis can be reused on retry."; }
         catch (Exception ex)
@@ -268,6 +278,19 @@ public sealed partial class ReadAlongPanel : UserControl
             }
         }
         finally { if (_operation == operation) SetBusy(false); }
+    }
+    // Below this share of matched text the narration was most likely analysed in the wrong language.
+    private const double LowMatchedShare = 0.5;
+    private static string? MatchWarning(AlignmentMap map, string? epubLanguage)
+    {
+        if (epubLanguage is not null && !EpubLanguage.Same(map.Language, epubLanguage))
+            return $"Prepared with audio language \"{map.Language}\", but the ebook is \"{epubLanguage}\". " +
+                   "Most of the book may not follow the narration. Choose Prepare again.";
+        var share = map.MatchedTextFraction();
+        return share < LowMatchedShare
+            ? $"Only {Math.Floor(share * 100):0} % of the ebook text was matched to the narration. " +
+              "Check the audio language under Processing options, and that the ebook is the same edition as the audiobook."
+            : null;
     }
     private void Cancel_Click(object sender, RoutedEventArgs e) => _operation?.Cancel();
     private sealed record ChapterItem(int Index, string Label) { public override string ToString() => Label; }
