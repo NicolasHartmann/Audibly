@@ -58,7 +58,13 @@ public partial class PlayerPage : ContentPage
         _otherDevicesTimer ??= CreateOtherDevicesTimer();
         _otherDevicesTimer.Start();
 
-        if (_restored) return;
+        if (_restored)
+        {
+            // back from another page: the other devices may have moved on meanwhile
+            _ = _playback.CameForwardAsync();
+            return;
+        }
+
         _restored = true;
         try
         {
@@ -72,6 +78,9 @@ public partial class PlayerPage : ContentPage
 
         _restoreDone = true;
         Update();
+        // A new page with the book already open: Android rebuilt the app's window while the player
+        // service kept the book, so neither opening the book nor the window's return looked.
+        _ = _playback.CameForwardAsync();
     }
 
     protected override void OnDisappearing()
